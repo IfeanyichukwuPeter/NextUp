@@ -1,12 +1,29 @@
 from django.contrib import admin
 
-from .models import Appointment, Customer, Service, Staff
+from .forms import ServiceAdminForm
+from .models import Appointment, Customer, Payment, Service, Staff
+from .money import format_naira
 
 
 @admin.register(Service)
 class ServiceAdmin(admin.ModelAdmin):
-    list_display = ("name", "duration_minutes", "price_kobo", "deposit_kobo", "active")
+    form = ServiceAdminForm
+    list_display = (
+        "name",
+        "duration_minutes",
+        "price_naira",
+        "deposit_naira",
+        "active",
+    )
     list_filter = ("active",)
+
+    @admin.display(description="Price")
+    def price_naira(self, obj):
+        return format_naira(obj.price_kobo)
+
+    @admin.display(description="Deposit")
+    def deposit_naira(self, obj):
+        return format_naira(obj.deposit_kobo)
 
 
 @admin.register(Staff)
@@ -26,3 +43,23 @@ class AppointmentAdmin(admin.ModelAdmin):
     list_display = ("customer", "staff", "service", "start_at", "status")
     list_filter = ("status",)
     readonly_fields = ("status",)
+
+
+@admin.register(Payment)
+class PaymentAdmin(admin.ModelAdmin):
+    list_display = (
+        "reference",
+        "appointment",
+        "amount",
+        "method",
+        "status",
+        "created_at",
+        "paid_at",
+    )
+    list_filter = ("method", "status")
+    search_fields = ("reference", "appointment__customer__name")
+    readonly_fields = ("reference", "created_at", "paid_at")
+
+    @admin.display(description="Amount", ordering="amount_kobo")
+    def amount(self, obj):
+        return format_naira(obj.amount_kobo)

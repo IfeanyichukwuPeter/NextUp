@@ -1,0 +1,46 @@
+{% extends "booking/base.html" %}
+
+{% block title %}Payment link{% endblock %}
+
+{% block content %}
+<section class="page-head" aria-labelledby="payment-link-title">
+  <div class="page-head-copy">
+    <p class="eyebrow">Deposit payment</p>
+    <h1 id="payment-link-title">Payment link</h1>
+    <p class="lede">Send this link to the customer so they can pay the deposit.</p>
+  </div>
+  <a class="btn btn-quiet" href="{% url 'schedule' %}?date={{ display_start|date:'Y-m-d' }}">Back to schedule</a>
+</section>
+
+<section class="panel" aria-labelledby="link-details-title">
+  <div class="panel-head">
+    <span class="step-number" aria-hidden="true">₦</span>
+    <div>
+      <h2 id="link-details-title">{{ appointment.customer.name }}</h2>
+      <p class="panel-hint">{{ appointment.service.name }} with {{ appointment.staff.name }} · {{ display_start|date:"D, j M Y, H:i" }}–{{ display_end|date:"H:i" }}</p>
+    </div>
+  </div>
+
+  {% if payment.status == "PAID" %}
+    <div class="flash flash-success" role="status">This deposit has already been paid.</div>
+  {% elif payment.status == "NEEDS_REFUND" %}
+    <div class="flash flash-warning" role="alert">This payment needs a refund.</div>
+  {% elif is_expired %}
+    <div class="flash flash-warning" role="status">This hold has expired. The customer can no longer pay this link.</div>
+  {% endif %}
+
+  <div class="link-box">
+    <label for="payment-link-url">Pay URL</label>
+    <input id="payment-link-url" class="copy-field" type="text" readonly value="{{ pay_url }}" aria-describedby="payment-link-expiry">
+    <p id="payment-link-expiry" class="field-hint">
+      Expires <time datetime="{{ expires_at|date:'c' }}">{{ expires_at|date:"D, j M Y, H:i" }}</time>
+      · Deposit {{ amount_display }}
+    </p>
+  </div>
+
+  <div class="inline-actions link-actions">
+    <a class="btn btn-secondary" href="{{ pay_url }}">Open payment page</a>
+    <a class="btn btn-quiet" href="{% url 'appointment_cancel' appointment.pk %}">Cancel appointment</a>
+  </div>
+</section>
+{% endblock %}

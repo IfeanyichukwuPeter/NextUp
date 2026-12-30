@@ -1177,3 +1177,188 @@ select:focus-visible {
     scroll-behavior: auto !important;
   }
 }
+
+/* Payments and deposits */
+
+.deposit-state {
+  font-weight: 700;
+}
+
+.refund-warning {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--amber-line);
+  border-left: 5px solid var(--amber);
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: #5d3806;
+}
+
+.refund-warning h2 {
+  font-size: 1.1rem;
+}
+
+.refund-warning p {
+  margin-top: 4px;
+  font-size: 0.9rem;
+}
+
+.refund-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.refund-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--amber-line);
+  font-size: 0.88rem;
+}
+
+.refund-reference {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.payment-fieldset {
+  margin-top: 18px;
+  padding: 0;
+  border: 0;
+}
+
+.payment-fieldset legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.payment-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.payment-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.payment-choice input[type="radio"] {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.payment-choice label {
+  flex: 1 1 auto;
+  padding: 8px 0;
+  font-size: 0.95rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.payment-choice:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.pay-panel {
+  max-width: 640px;
+}
+
+.pay-panel > h2 {
+  margin-top: 14px;
+  margin-bottom: 8px;
+}
+
+.pay-details {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pay-details div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: 0.94rem;
+}
+
+.pay-details dt {
+  min-width: 84px;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.pay-details dd {
+  min-width: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.amount-kobo,
+.payment-reference,
+.time-range {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.payment-reference {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.pay-form {
+  margin-top: 18px;
+}
+
+.pay-panel .field-hint {
+  margin-top: 8px;
+}
+
+.link-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.link-box label {
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.copy-field {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 0.95rem;
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+.link-actions {
+  justify-content: flex-start;
+  margin-top: 16px;
+}

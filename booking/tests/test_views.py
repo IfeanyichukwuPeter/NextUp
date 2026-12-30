@@ -576,6 +576,7 @@ class BookViewTests(FrontDeskTestCase):
                     "service": self.service.pk,
                     "staff": self.staff.pk,
                     "start_at": chosen.isoformat(),
+                    "payment_method": "CASH",
                 },
             )
 
@@ -669,7 +670,7 @@ class BookViewTests(FrontDeskTestCase):
         with self.at(NOW), mock.patch(
             "booking.views.available_slots", return_value=[chosen]
         ), mock.patch(
-            "booking.views.book_confirmed",
+            "booking.views.book_appointment",
             side_effect=BookingError("Slot is not available."),
         ):
             response = self.client.post(
@@ -1116,5 +1117,5 @@ class ServiceIntegrationThroughViewsTests(FrontDeskTestCase):
             Appointment.objects.filter(status=AppointmentStatus.CANCELLED).count(), 1
         )
         self.assertEqual(
-            Appointment.objects.filter(status=AppointmentStatus.CONFIRMED).count(), 1
+            Appointment.objects.filter(status=AppointmentStatus.HELD).count(), 1
         )

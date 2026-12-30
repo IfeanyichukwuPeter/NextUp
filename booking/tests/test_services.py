@@ -422,7 +422,11 @@ class CreateHoldTests(BookingTestCase):
         self.assertEqual(hold.status, AppointmentStatus.HELD)
         self.assertEqual(hold.start_at, start)
         self.assertEqual(hold.end_at, start + timedelta(minutes=self.service.duration_minutes))
-        self.assertEqual(hold.hold_expires_at, self.now + timedelta(minutes=10))
+        self.assertEqual(settings.HOLD_MINUTES, 30)
+        self.assertEqual(
+            hold.hold_expires_at,
+            self.now + timedelta(minutes=settings.HOLD_MINUTES),
+        )
         self.assertEqual(hold.deposit_kobo, self.service.deposit_kobo)
         self.assertEqual(hold.created_at, self.now)
 

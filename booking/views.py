@@ -5,16 +5,26 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q
+from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_http_methods, require_safe
 
-from . import services
+from . import payments, services
 from .forms import BookingForm
-from .models import Appointment, AppointmentStatus, Service, Staff
-from .services import BookingError, available_slots, book_confirmed
+from .money import format_naira
+from .models import (
+    Appointment,
+    AppointmentStatus,
+    Payment,
+    PaymentMethod,
+    PaymentStatus,
+    Service,
+    Staff,
+)
+from .services import BookingError, available_slots, book_appointment
 
 DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 TAKEN_SLOT_MESSAGE = "That slot was just taken. Please choose another time."
@@ -68,6 +78,9 @@ def _day_url(day):
 
 def _local_date(value):
     return timezone.localtime(value).date()
+
+
+
 
 
 def _parse_pk(raw):
@@ -154,10 +167,40 @@ def schedule(request):
         .select_related("customer", "staff", "service")
         .order_by("start_at", "pk")
     )
+    payments_by_appointment = {}
+    for payment in Payment.objects.filter(
+        appointment_id__in=[appointment.pk for appointment in appointments]
+    ).order_by("created_at", "pk"):
+        payments_by_appointment[payment.appointment_id] = payment
+
     for appointment in appointments:
         appointment.display_start = timezone.localtime(appointment.start_at)
         appointment.display_end = timezone.localtime(appointment.end_at)
         appointment.can_complete = now >= appointment.start_at
+        payment = payments_by_appointment.get(appointment.pk)
+        appointment.payment = payment
+        if appointment.deposit_kobo == 0:
+            appointment.deposit_state = "No deposit"
+        elif payment is None or payment.status == PaymentStatus.PENDING:
+            appointment.deposit_state = "Awaiting"
+        elif payment.status == PaymentStatus.PAID:
+            appointment.deposit_state = (
+                "Paid cash"
+                if payment.method == PaymentMethod.CASH
+                else "Paid online"
+            )
+        else:
+            appointment.deposit_state = "Needs refund"
+
+    needs_refund_payments = list(
+        Payment.objects.filter(status=PaymentStatus.NEEDS_REFUND)
+        .select_related(
+            "appointment__customer",
+            "appointment__service",
+            "appointment__staff",
+        )
+        .order_by("created_at", "pk")
+    )
 
     context = {
         "selected_date": selected_date,
@@ -166,6 +209,7 @@ def schedule(request):
         "previous_date": selected_date - timedelta(days=1),
         "next_date": selected_date + timedelta(days=1),
         "appointments": appointments,
+        "needs_refund_payments": needs_refund_payments,
         "now": now,
     }
     return render(request, "booking/schedule.html", context)
@@ -208,13 +252,14 @@ def book(request):
                 )
             else:
                 try:
-                    appointment = book_confirmed(
+                    appointment, payment = book_appointment(
                         form.cleaned_data["name"],
                         form.cleaned_data["phone"],
                         selected_staff,
                         selected_service,
                         start_at,
-                        now,
+                        payment_method=form.cleaned_data["payment_method"],
+                        now=now,
                     )
                 except BookingError as exc:
                     message = str(exc)
@@ -227,6 +272,17 @@ def book(request):
                 else:
                     appointment_day = _local_date(appointment.start_at)
                     local_start = timezone.localtime(appointment.start_at)
+                    if (
+                        payment is not None
+                        and payment.method == PaymentMethod.ONLINE
+                        and appointment.status == AppointmentStatus.HELD
+                    ):
+                        messages.success(
+                            request,
+                            f"Booking held for {appointment.customer.name} at "
+                            f"{local_start:%H:%M}. Send the payment link to confirm.",
+                        )
+                        return redirect("appointment_payment_link", pk=appointment.pk)
                     messages.success(
                         request,
                         f"Appointment booked for {appointment.customer.name} "
@@ -357,3 +413,85 @@ def appointment_complete(request, pk):
 @require_http_methods(["GET", "POST"])
 def appointment_no_show(request, pk):
     return _handle_action(request, pk, "no_show")
+
+
+@require_safe
+def pay(request, reference):
+    payment = get_object_or_404(
+        Payment.objects.select_related("appointment__service"),
+        reference=reference,
+    )
+    now = timezone.now()
+    appointment = payment.appointment
+    state = payments.pay_state(payment, now)
+    expires_at = appointment.hold_expires_at
+    context = {
+        "payment": payment,
+        "state": state,
+        "service_name": appointment.service.name,
+        "start_at": timezone.localtime(appointment.start_at),
+        "end_at": timezone.localtime(appointment.end_at),
+        "amount_display": format_naira(payment.amount_kobo),
+        "expires_at": timezone.localtime(expires_at) if expires_at else None,
+        "paid_at": timezone.localtime(payment.paid_at) if payment.paid_at else None,
+        "fake_enabled": payments.fake_payments_enabled(),
+        "fake_pay_url": reverse(
+            "pay_fake", kwargs={"reference": payment.reference}
+        ),
+    }
+    return render(request, "booking/pay.html", context)
+
+
+def pay_fake(request, reference):
+    if not payments.fake_payments_enabled():
+        raise Http404
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+
+    payment = get_object_or_404(
+        Payment.objects.select_related("appointment"),
+        reference=reference,
+    )
+    now = timezone.now()
+    try:
+        result = payments.complete_fake_payment(payment, now)
+    except BookingError as exc:
+        messages.error(request, str(exc))
+    else:
+        if result.status == PaymentStatus.PAID:
+            messages.success(request, "Payment received.")
+        elif result.status == PaymentStatus.NEEDS_REFUND:
+            messages.warning(
+                request,
+                "This payment needs a refund because the slot is no longer available.",
+            )
+    return redirect("pay", reference=reference)
+
+
+@login_required
+@require_safe
+def appointment_payment_link(request, pk):
+    appointment = get_object_or_404(
+        Appointment.objects.select_related("customer", "staff", "service"),
+        pk=pk,
+    )
+    payment = (
+        appointment.payments.select_related("appointment")
+        .order_by("-created_at", "-pk")
+        .first()
+    )
+    if payment is None:
+        raise Http404
+    now = timezone.now()
+    expires_at = appointment.hold_expires_at
+    context = {
+        "appointment": appointment,
+        "payment": payment,
+        "pay_url": payments.payment_link_url(request, payment.reference),
+        "expires_at": timezone.localtime(expires_at) if expires_at else None,
+        "is_expired": expires_at is None or now >= expires_at,
+        "display_start": timezone.localtime(appointment.start_at),
+        "display_end": timezone.localtime(appointment.end_at),
+        "amount_display": format_naira(payment.amount_kobo),
+    }
+    return render(request, "booking/payment_link.html", context)

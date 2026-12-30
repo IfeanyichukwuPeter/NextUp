@@ -1,7 +1,11 @@
+import secrets
+
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
+
+from .money import format_naira, kobo_to_naira
 
 
 class Service(models.Model):
@@ -24,6 +28,22 @@ class Service(models.Model):
                 name="service_deposit_kobo_lte_price_kobo",
             ),
         ]
+
+    @property
+    def price_naira(self):
+        return kobo_to_naira(self.price_kobo)
+
+    @property
+    def deposit_naira(self):
+        return kobo_to_naira(self.deposit_kobo)
+
+    @property
+    def price_display(self):
+        return format_naira(self.price_kobo)
+
+    @property
+    def deposit_display(self):
+        return format_naira(self.deposit_kobo)
 
     def __str__(self):
         return self.name
@@ -114,5 +134,69 @@ class Appointment(models.Model):
     deposit_kobo = models.PositiveIntegerField()
     created_at = models.DateTimeField(default=timezone.now)
 
+    @property
+    def deposit_display(self):
+        return format_naira(self.deposit_kobo)
+
     def __str__(self):
         return f"{self.service} with {self.staff} at {self.start_at}"
+
+
+def generate_payment_reference():
+    return secrets.token_urlsafe(24)
+
+
+class PaymentMethod(models.TextChoices):
+    ONLINE = "ONLINE", "Online"
+    CASH = "CASH", "Cash"
+
+
+class PaymentStatus(models.TextChoices):
+    PENDING = "PENDING", "Pending"
+    PAID = "PAID", "Paid"
+    NEEDS_REFUND = "NEEDS_REFUND", "Needs refund"
+
+
+class Payment(models.Model):
+    Method = PaymentMethod
+    Status = PaymentStatus
+    PENDING = PaymentStatus.PENDING
+    PAID = PaymentStatus.PAID
+    NEEDS_REFUND = PaymentStatus.NEEDS_REFUND
+    ONLINE = PaymentMethod.ONLINE
+    CASH = PaymentMethod.CASH
+
+    appointment = models.ForeignKey(
+        Appointment,
+        on_delete=models.PROTECT,
+        related_name="payments",
+    )
+    amount_kobo = models.PositiveIntegerField()
+    method = models.CharField(
+        max_length=10,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.ONLINE,
+    )
+    reference = models.CharField(
+        max_length=64,
+        unique=True,
+        default=generate_payment_reference,
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=PaymentStatus.choices,
+        default=PaymentStatus.PENDING,
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def amount_naira(self):
+        return kobo_to_naira(self.amount_kobo)
+
+    @property
+    def amount_display(self):
+        return format_naira(self.amount_kobo)
+
+    def __str__(self):
+        return f"{self.reference} ({self.status})"

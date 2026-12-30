@@ -20,4 +20,11 @@ urlpatterns = [
         views.appointment_no_show,
         name="appointment_no_show",
     ),
+    path(
+        "appointments/<int:pk>/payment-link/",
+        views.appointment_payment_link,
+        name="appointment_payment_link",
+    ),
+    path("pay/<str:reference>/", views.pay, name="pay"),
+    path("pay/<str:reference>/fake/", views.pay_fake, name="pay_fake"),
 ]

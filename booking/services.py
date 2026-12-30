@@ -7,9 +7,18 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import Appointment, AppointmentStatus, Customer
+from .models import (
+    Appointment,
+    AppointmentStatus,
+    Customer,
+    Payment,
+    PaymentMethod,
+    PaymentStatus,
+)
 
-HOLD_DURATION = timedelta(minutes=10)
+
+def _hold_duration():
+    return timedelta(minutes=int(settings.HOLD_MINUTES))
 
 BLOCKING_STATUSES = (
     AppointmentStatus.CONFIRMED,
@@ -114,7 +123,7 @@ def create_hold(customer, staff, service, start_at, now=None):
             start_at=start_at,
             end_at=end_at,
             status=AppointmentStatus.HELD,
-            hold_expires_at=now + HOLD_DURATION,
+            hold_expires_at=now + _hold_duration(),
             deposit_kobo=service.deposit_kobo,
             created_at=now,
         )
@@ -178,6 +187,123 @@ def book_confirmed(name, phone, staff, service, start_at, now=None):
         )
         hold = create_hold(customer, staff, service, start_at, now)
         return confirm(hold, now)
+
+
+def book_appointment(
+    name,
+    phone,
+    staff,
+    service,
+    start_at,
+    payment_method=PaymentMethod.ONLINE,
+    now=None,
+):
+    """Book an appointment, taking a deposit online or in cash when required.
+
+    Returns ``(appointment, payment)``. A zero-deposit booking is confirmed
+    immediately and has no Payment.
+    """
+    with transaction.atomic():
+        now = _resolve_now(now)
+        cleaned_name = name.strip() if isinstance(name, str) else ""
+        if not cleaned_name:
+            raise BookingError("Customer name is required.")
+        normalized_phone = normalize_phone(phone)
+
+        method = (payment_method or PaymentMethod.ONLINE)
+        if isinstance(method, str):
+            method = method.strip().upper()
+        if method not in {PaymentMethod.ONLINE, PaymentMethod.CASH}:
+            raise BookingError("Unknown payment method.")
+
+        customer, _created = Customer.objects.get_or_create(
+            phone=normalized_phone,
+            defaults={"name": cleaned_name},
+        )
+        hold = create_hold(customer, staff, service, start_at, now)
+
+        if hold.deposit_kobo == 0:
+            return confirm(hold, now), None
+
+        if method == PaymentMethod.CASH:
+            confirm(hold, now)
+            payment = Payment.objects.create(
+                appointment=hold,
+                amount_kobo=hold.deposit_kobo,
+                method=PaymentMethod.CASH,
+                status=PaymentStatus.PAID,
+                created_at=now,
+                paid_at=now,
+            )
+            return hold, payment
+
+        payment = Payment.objects.create(
+            appointment=hold,
+            amount_kobo=hold.deposit_kobo,
+            method=PaymentMethod.ONLINE,
+            status=PaymentStatus.PENDING,
+            created_at=now,
+        )
+        return hold, payment
+
+
+def mark_paid(reference, amount_kobo, now=None):
+    """Mark an online payment as paid and confirm, expire, or flag for refund."""
+    with transaction.atomic():
+        now = _resolve_now(now)
+        payment = (
+            Payment.objects.select_for_update()
+            .filter(reference=reference)
+            .first()
+        )
+        if payment is None:
+            raise BookingError("Payment not found.")
+        if amount_kobo != payment.amount_kobo:
+            raise BookingError("Payment amount does not match.")
+
+        if payment.status in {PaymentStatus.PAID, PaymentStatus.NEEDS_REFUND}:
+            return payment
+
+        appointment = Appointment.objects.select_for_update().get(
+            pk=payment.appointment_id
+        )
+        hold_expired = appointment.status == AppointmentStatus.EXPIRED or (
+            appointment.status == AppointmentStatus.HELD
+            and (
+                appointment.hold_expires_at is None
+                or now >= appointment.hold_expires_at
+            )
+        )
+
+        can_confirm = False
+        if appointment.status == AppointmentStatus.HELD and not hold_expired:
+            can_confirm = appointment.start_at >= now
+        elif appointment.status in {
+            AppointmentStatus.HELD,
+            AppointmentStatus.EXPIRED,
+        }:
+            can_confirm = (
+                appointment.start_at >= now
+                and is_slot_free(
+                    appointment.staff_id,
+                    appointment.start_at,
+                    appointment.end_at,
+                    now,
+                )
+            )
+
+        if can_confirm:
+            payment.status = PaymentStatus.PAID
+            payment.paid_at = now
+            payment.save(update_fields=["status", "paid_at"])
+            # This is the only place an EXPIRED appointment may be confirmed.
+            appointment.status = AppointmentStatus.CONFIRMED
+            appointment.save(update_fields=["status"])
+        else:
+            payment.status = PaymentStatus.NEEDS_REFUND
+            payment.paid_at = None
+            payment.save(update_fields=["status", "paid_at"])
+        return payment
 
 
 def confirm(appointment, now=None):

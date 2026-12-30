@@ -1,0 +1,75 @@
+{% extends "booking/base.html" %}
+
+{% block title %}Pay deposit{% endblock %}
+
+{% block content %}
+<section class="page-head" aria-labelledby="pay-title">
+  <div class="page-head-copy">
+    <p class="eyebrow">Deposit payment</p>
+    <h1 id="pay-title">
+      {% if state == "paid" %}Payment receipt{% elif state == "expired" %}Payment link expired{% elif state == "needs_refund" %}Payment needs a refund{% else %}Pay your deposit{% endif %}
+    </h1>
+    <p class="lede">{{ service_name }}</p>
+  </div>
+</section>
+
+<section class="panel pay-panel" aria-labelledby="pay-details-title">
+  {% if state == "paid" %}
+    <div class="flash flash-success" role="status">Paid — thank you. This deposit is confirmed.</div>
+  {% elif state == "expired" %}
+    <div class="flash flash-warning" role="status">This payment link has expired. Please contact the salon to arrange a new booking.</div>
+  {% elif state == "needs_refund" %}
+    <div class="flash flash-warning" role="alert">This payment could not confirm the appointment because the slot is no longer available. The salon will arrange a refund.</div>
+  {% endif %}
+
+  <h2 id="pay-details-title">Booking details</h2>
+  <dl class="pay-details">
+    <div>
+      <dt>Service</dt>
+      <dd>{{ service_name }}</dd>
+    </div>
+    <div>
+      <dt>Time</dt>
+      <dd>
+        <time datetime="{{ start_at|date:'c' }}">{{ start_at|date:"D, j M Y, H:i" }}</time>
+        <span class="time-range">to {{ end_at|date:"H:i" }}</span>
+      </dd>
+    </div>
+    <div>
+      <dt>Deposit</dt>
+      <dd>{{ amount_display }}</dd>
+    </div>
+    <div>
+      <dt>Expires</dt>
+      <dd>{% if expires_at %}<time datetime="{{ expires_at|date:'c' }}">{{ expires_at|date:"D, j M Y, H:i" }}</time>{% else %}—{% endif %}</dd>
+    </div>
+    <div>
+      <dt>Reference</dt>
+      <dd class="payment-reference">{{ payment.reference }}</dd>
+    </div>
+
+    {% if state == "paid" %}
+      <div>
+        <dt>Paid</dt>
+        <dd>{{ paid_at|date:"D, j M Y, H:i" }} · {{ payment.get_method_display }}</dd>
+      </div>
+      <div>
+        <dt>Receipt</dt>
+        <dd>Receipt issued for this deposit.</dd>
+      </div>
+    {% endif %}
+  </dl>
+
+  {% if state == "payable" %}
+    {% if fake_enabled %}
+      <form class="pay-form" method="post" action="{{ fake_pay_url }}">
+        {% csrf_token %}
+        <button class="btn btn-primary btn-block" type="submit">Pay {{ amount_display }}</button>
+      </form>
+      <p class="field-hint">Test payment provider — no real card is charged.</p>
+    {% else %}
+      <div class="flash flash-info" role="status">Online payment is not available right now. Please pay at the salon.</div>
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

@@ -97,6 +97,19 @@
           </div>
         </div>
 
+        <fieldset class="payment-fieldset">
+          <legend>Deposit</legend>
+          <div class="payment-options">
+            {% for radio in form.payment_method %}
+              <div class="payment-choice">
+                {{ radio.tag }}
+                <label for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label>
+              </div>
+            {% endfor %}
+          </div>
+          <p class="field-hint">Bookings with a deposit stay held until the deposit is paid.</p>
+        </fieldset>
+
         <button class="btn btn-primary btn-block" type="submit">Confirm booking</button>
       </form>
     {% else %}

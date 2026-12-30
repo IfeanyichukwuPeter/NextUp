@@ -3,6 +3,25 @@
 {% block title %}Schedule{% endblock %}
 
 {% block content %}
+{% if needs_refund_payments %}
+  <section class="refund-warning" role="alert" aria-labelledby="refund-title" data-status="NEEDS_REFUND">
+    <h2 id="refund-title">Payments needing a refund</h2>
+    <p>These payments were received after the slot was no longer available. The appointment was not confirmed.</p>
+    <ul class="refund-list">
+      {% for payment in needs_refund_payments %}
+        <li data-status="NEEDS_REFUND">
+          <strong>{{ payment.appointment.customer.name }}</strong>
+          <span>{{ payment.appointment.service.name }}</span>
+          <span>{{ payment.appointment.start_at|date:"D, j M Y, H:i" }}</span>
+          <span>{{ payment.amount_display }}</span>
+          <span>Needs refund</span>
+          <span class="refund-reference">Ref {{ payment.reference }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
 <section class="page-head" aria-labelledby="schedule-title">
   <div class="page-head-copy">
     <p class="eyebrow">Day schedule</p>
@@ -48,6 +67,10 @@
               <dt>Staff</dt>
               <dd>{{ appointment.staff.name }}</dd>
             </div>
+            <div>
+              <dt>Deposit</dt>
+              <dd class="deposit-state">{{ appointment.deposit_state }}</dd>
+            </div>
           </dl>
         </div>
 
@@ -61,6 +84,7 @@
           </div>
         {% elif appointment.status == "HELD" %}
           <div class="appointment-actions" aria-label="Actions for {{ appointment.customer.name }}">
+            <a class="btn btn-primary btn-sm" href="{% url 'appointment_payment_link' appointment.pk %}">Payment link</a>
             <a class="btn btn-secondary btn-sm" href="{% url 'appointment_cancel' appointment.pk %}">Cancel</a>
           </div>
         {% endif %}
