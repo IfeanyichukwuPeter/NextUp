@@ -1,11 +1,13 @@
 import re
-from datetime import datetime, timedelta
+from datetime import date as date_type
+from datetime import datetime, time, timedelta
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import Appointment, AppointmentStatus
+from .models import Appointment, AppointmentStatus, Customer
 
 HOLD_DURATION = timedelta(minutes=10)
 
@@ -45,7 +47,9 @@ def normalize_phone(raw):
         return "+" + value
     if re.fullmatch(r"\+234[0-9]{10}", value):
         return value
-    raise BookingError("Phone number must be a Nigerian number (080..., 234..., or +234...).")
+    raise BookingError(
+        "Phone number must be a Nigerian number (080..., 234..., or +234...)."
+    )
 
 
 def _resolve_now(now):
@@ -114,6 +118,66 @@ def create_hold(customer, staff, service, start_at, now=None):
             deposit_kobo=service.deposit_kobo,
             created_at=now,
         )
+
+
+def _as_time_setting(value):
+    if isinstance(value, time):
+        return value.replace(tzinfo=None)
+    if isinstance(value, str):
+        try:
+            return time.fromisoformat(value)
+        except ValueError as exc:
+            raise BookingError("Invalid booking hours setting.") from exc
+    if isinstance(value, int) and not isinstance(value, bool):
+        return time(value, 0)
+    raise BookingError("Invalid booking hours setting.")
+
+
+def available_slots(staff, service, date, now=None):
+    """Return aware, bookable start times on a 30-minute grid for a local date."""
+    now = _resolve_now(now)
+    if isinstance(date, datetime) or not isinstance(date, date_type):
+        raise BookingError("date must be a date.")
+    if not staff.active or not service.active or service.duration_minutes <= 0:
+        return []
+
+    open_time = _as_time_setting(settings.BOOKING_OPEN_TIME)
+    close_time = _as_time_setting(settings.BOOKING_CLOSE_TIME)
+    step_minutes = int(settings.BOOKING_SLOT_MINUTES)
+    if step_minutes <= 0 or close_time <= open_time:
+        return []
+
+    tz = timezone.get_current_timezone()
+    open_at = timezone.make_aware(datetime.combine(date, open_time), tz)
+    close_at = timezone.make_aware(datetime.combine(date, close_time), tz)
+    duration = timedelta(minutes=service.duration_minutes)
+    step = timedelta(minutes=step_minutes)
+
+    slots = []
+    start_at = open_at
+    while start_at + duration <= close_at:
+        end_at = start_at + duration
+        if start_at >= now and is_slot_free(staff, start_at, end_at, now):
+            slots.append(start_at)
+        start_at += step
+    return slots
+
+
+def book_confirmed(name, phone, staff, service, start_at, now=None):
+    """Book a confirmed appointment, creating or reusing the customer atomically."""
+    with transaction.atomic():
+        now = _resolve_now(now)
+        cleaned_name = name.strip() if isinstance(name, str) else ""
+        if not cleaned_name:
+            raise BookingError("Customer name is required.")
+        normalized_phone = normalize_phone(phone)
+
+        customer, _created = Customer.objects.get_or_create(
+            phone=normalized_phone,
+            defaults={"name": cleaned_name},
+        )
+        hold = create_hold(customer, staff, service, start_at, now)
+        return confirm(hold, now)
 
 
 def confirm(appointment, now=None):

@@ -1,0 +1,39 @@
+{% extends "booking/base.html" %}
+
+{% block title %}Sign in{% endblock %}
+
+{% block content %}
+<section class="auth-shell" aria-labelledby="login-title">
+  <div class="panel auth-card">
+    <p class="eyebrow">Front desk</p>
+    <h1 id="login-title">Sign in</h1>
+    <p class="lede">Open the salon schedule and manage the day's appointments.</p>
+
+    {% if form.non_field_errors %}
+      <div class="flash flash-error" role="alert">
+        {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+      </div>
+    {% endif %}
+
+    <form class="auth-form" method="post" action="{% url 'login' %}">
+      {% csrf_token %}
+
+      <div class="field">
+        <label for="{{ form.username.id_for_label }}">Username</label>
+        {{ form.username }}
+        {% if form.username.errors %}{{ form.username.errors }}{% endif %}
+      </div>
+
+      <div class="field">
+        <label for="{{ form.password.id_for_label }}">Password</label>
+        {{ form.password }}
+        {% if form.password.errors %}{{ form.password.errors }}{% endif %}
+      </div>
+
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+
+      <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

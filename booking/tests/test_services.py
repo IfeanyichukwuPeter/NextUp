@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from unittest import mock
 from zoneinfo import ZoneInfo
 
@@ -10,13 +10,16 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import PROTECT
 from django.db.models.deletion import ProtectedError
 from django.db.models.signals import post_save
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, override_settings
+from django.utils import timezone
 
 from booking import services
 from booking.admin import AppointmentAdmin
 from booking.models import Appointment, AppointmentStatus, Customer, Service, Staff
 from booking.services import (
     BookingError,
+    available_slots,
+    book_confirmed,
     cancel,
     complete,
     confirm,
@@ -699,3 +702,239 @@ class TransitionTests(BookingTestCase):
         complete(apt, apt.start_at)
         with self.assertRaises(ProtectedError), transaction.atomic():
             apt.service.delete()
+
+
+class AvailableSlotsTests(BookingTestCase):
+    def test_grid_is_every_30_minutes_until_service_ends_by_19(self):
+        early_now = self.now - timedelta(hours=2)  # 07:00 Lagos
+        day = self.now.date()
+
+        slots = available_slots(self.staff, self.service, day, early_now)
+
+        self.assertEqual(len(slots), 19)  # 09:00 through 18:00 inclusive
+        self.assertEqual(timezone.localtime(slots[0]).strftime("%H:%M"), "09:00")
+        self.assertEqual(timezone.localtime(slots[-1]).strftime("%H:%M"), "18:00")
+        self.assertTrue(all(timezone.is_aware(slot) for slot in slots))
+        self.assertTrue(all(slot.utcoffset() == timedelta(hours=1) for slot in slots))
+        self.assertTrue(
+            all(
+                timezone.localtime(slot).date() == day
+                for slot in slots
+            )
+        )
+        self.assertTrue(
+            all(b - a == timedelta(minutes=30) for a, b in zip(slots, slots[1:]))
+        )
+        self.assertEqual(slots, sorted(slots))
+
+    def test_service_must_finish_by_closing_time(self):
+        day = self.now.date()
+        early_now = self.now - timedelta(hours=2)
+
+        class_90 = Service.objects.create(
+            name="90 min", duration_minutes=90, price_kobo=20000, deposit_kobo=5000
+        )
+        slots_90 = available_slots(self.staff, class_90, day, early_now)
+        self.assertEqual(timezone.localtime(slots_90[0]).strftime("%H:%M"), "09:00")
+        self.assertEqual(timezone.localtime(slots_90[-1]).strftime("%H:%M"), "17:30")
+        self.assertEqual(len(slots_90), 18)
+
+        class_45 = Service.objects.create(
+            name="45 min", duration_minutes=45, price_kobo=9000, deposit_kobo=2000
+        )
+        slots_45 = available_slots(self.staff, class_45, day, early_now)
+        self.assertEqual(timezone.localtime(slots_45[-1]).strftime("%H:%M"), "18:00")
+        self.assertEqual(len(slots_45), 19)
+
+        too_long = Service.objects.create(
+            name="All day", duration_minutes=630, price_kobo=90000, deposit_kobo=0
+        )
+        self.assertEqual(available_slots(self.staff, too_long, day, early_now), [])
+
+    def test_excludes_past_slots_but_keeps_slot_starting_exactly_now(self):
+        day = self.now.date()
+
+        at_ten = datetime(2030, 1, 10, 10, 0, tzinfo=LAGOS)
+        slots = available_slots(self.staff, self.service, day, at_ten)
+        self.assertEqual(timezone.localtime(slots[0]).strftime("%H:%M"), "10:00")
+
+        at_ten_fifteen = at_ten + timedelta(minutes=15)
+        slots = available_slots(self.staff, self.service, day, at_ten_fifteen)
+        self.assertEqual(timezone.localtime(slots[0]).strftime("%H:%M"), "10:30")
+
+        after_last_slot = datetime(2030, 1, 10, 18, 0, 1, tzinfo=LAGOS)
+        self.assertEqual(
+            available_slots(self.staff, self.service, day, after_last_slot), []
+        )
+
+    def test_excludes_slots_blocked_by_active_appointments(self):
+        day = self.now.date()
+        early_now = self.now - timedelta(hours=2)  # before the 09:00 grid starts
+        ten = datetime(2030, 1, 10, 10, 0, tzinfo=LAGOS)
+        confirmed = Appointment.objects.create(
+            customer=self.customer,
+            staff=self.staff,
+            service=self.service,
+            start_at=ten + timedelta(hours=1),  # 11:00-12:00
+            end_at=ten + timedelta(hours=2),
+            status=AppointmentStatus.CONFIRMED,
+            deposit_kobo=self.service.deposit_kobo,
+        )
+
+        slots = available_slots(self.staff, self.service, day, early_now)
+        local_times = [timezone.localtime(slot).strftime("%H:%M") for slot in slots]
+
+        # 10:00-11:00 is back-to-back and free; 10:30, 11:00 and 11:30 overlap.
+        self.assertIn("10:00", local_times)
+        self.assertNotIn("10:30", local_times)
+        self.assertNotIn("11:00", local_times)
+        self.assertNotIn("11:30", local_times)
+        self.assertIn("12:00", local_times)
+
+        cancel(confirmed, early_now)
+        fresh = available_slots(self.staff, self.service, day, early_now)
+        fresh_times = [timezone.localtime(slot).strftime("%H:%M") for slot in fresh]
+        self.assertEqual(len(fresh), 19)
+        self.assertIn("10:30", fresh_times)
+        self.assertIn("11:00", fresh_times)
+
+    def test_unexpired_hold_blocks_and_expired_hold_does_not(self):
+        day = self.now.date()
+        ten = datetime(2030, 1, 10, 10, 0, tzinfo=LAGOS)
+        hold = create_hold(self.customer, self.staff, self.service, ten, self.now)
+
+        before_expiry = available_slots(
+            self.staff, self.service, day, self.now + timedelta(minutes=9)
+        )
+        self.assertNotIn(ten, before_expiry)
+
+        at_expiry = hold.hold_expires_at
+        after_expiry = available_slots(self.staff, self.service, day, at_expiry)
+        self.assertIn(ten, after_expiry)
+
+    def test_same_time_on_other_staff_is_still_available(self):
+        day = self.now.date()
+        early_now = self.now - timedelta(hours=2)
+        ten = datetime(2030, 1, 10, 10, 0, tzinfo=LAGOS)
+        create_hold(self.customer, self.staff, self.service, ten, early_now)
+
+        self.assertNotIn(
+            ten, available_slots(self.staff, self.service, day, early_now)
+        )
+        self.assertIn(
+            ten, available_slots(self.other_staff, self.service, day, early_now)
+        )
+
+    def test_inactive_staff_or_service_has_no_slots(self):
+        day = self.now.date()
+        self.staff.active = False
+        self.staff.save(update_fields=["active"])
+        self.assertEqual(available_slots(self.staff, self.service, day, self.now), [])
+
+        self.staff.active = True
+        self.staff.save(update_fields=["active"])
+        self.service.active = False
+        self.service.save(update_fields=["active"])
+        self.assertEqual(available_slots(self.staff, self.service, day, self.now), [])
+
+    def test_naive_now_and_invalid_date_rejected(self):
+        with self.assertRaises(ValueError):
+            available_slots(
+                self.staff, self.service, self.now.date(), datetime(2030, 1, 10, 9, 0)
+            )
+        with self.assertRaises(ValueError):
+            available_slots(
+                self.staff,
+                self.service,
+                datetime(2030, 1, 10, 9, 0),
+                self.now,
+            )
+
+    @override_settings(
+        BOOKING_OPEN_TIME=time(10, 0),
+        BOOKING_CLOSE_TIME=time(16, 0),
+        BOOKING_SLOT_MINUTES=60,
+    )
+    def test_settings_control_the_booking_window_and_grid(self):
+        day = self.now.date()
+        early_now = self.now - timedelta(hours=2)
+
+        slots = available_slots(self.staff, self.service, day, early_now)
+        local_times = [timezone.localtime(slot).strftime("%H:%M") for slot in slots]
+        self.assertEqual(local_times, ["10:00", "11:00", "12:00", "13:00", "14:00", "15:00"])
+
+
+class BookConfirmedTests(BookingTestCase):
+    def test_creates_customer_and_confirmed_appointment(self):
+        start = self.now + timedelta(hours=2)
+        appointment = book_confirmed(
+            "Ada Okafor", "08055556666", self.staff, self.service, start, self.now
+        )
+
+        self.assertEqual(appointment.status, AppointmentStatus.CONFIRMED)
+        self.assertEqual(appointment.start_at, start)
+        self.assertEqual(appointment.end_at, start + timedelta(minutes=60))
+        self.assertEqual(appointment.deposit_kobo, self.service.deposit_kobo)
+        self.assertEqual(appointment.staff, self.staff)
+        self.assertEqual(appointment.service, self.service)
+
+        customer = Customer.objects.get(phone="+2348055556666")
+        self.assertEqual(customer.name, "Ada Okafor")
+        self.assertEqual(appointment.customer, customer)
+        self.assertEqual(Appointment.objects.count(), 1)
+
+    def test_existing_customer_is_reused_and_name_is_never_overwritten(self):
+        self.customer.name = "Original Name"
+        self.customer.save(update_fields=["name"])
+        start = self.now + timedelta(hours=2)
+
+        appointment = book_confirmed(
+            "Different Name", "2348012345678", self.staff, self.service, start, self.now
+        )
+
+        self.customer.refresh_from_db()
+        self.assertEqual(Customer.objects.count(), 2)  # self.customer + other_customer
+        self.assertEqual(self.customer.name, "Original Name")
+        self.assertEqual(appointment.customer_id, self.customer.pk)
+        self.assertEqual(appointment.status, AppointmentStatus.CONFIRMED)
+
+    def test_failed_booking_rolls_back_new_customer(self):
+        start = self.now + timedelta(hours=2)
+        book_confirmed("First", "08011111111", self.staff, self.service, start, self.now)
+        customers_before = Customer.objects.count()
+        appointments_before = Appointment.objects.count()
+
+        with self.assertRaises(BookingError):
+            book_confirmed(
+                "Orphan Risk",
+                "08099998888",
+                self.staff,
+                self.service,
+                start + timedelta(minutes=15),
+                self.now,
+            )
+
+        self.assertFalse(Customer.objects.filter(phone="+2348099998888").exists())
+        self.assertEqual(Customer.objects.count(), customers_before)
+        self.assertEqual(Appointment.objects.count(), appointments_before)
+
+    def test_failed_booking_from_inactive_service_or_invalid_phone_leaves_no_customer(self):
+        start = self.now + timedelta(hours=2)
+        self.service.active = False
+        self.service.save(update_fields=["active"])
+        customers_before = Customer.objects.count()
+
+        with self.assertRaises(BookingError):
+            book_confirmed(
+                "No Booking", "08077778888", self.staff, self.service, start, self.now
+            )
+        self.assertEqual(Customer.objects.count(), customers_before)
+        self.assertFalse(Customer.objects.filter(phone="+2348077778888").exists())
+
+        self.service.active = True
+        self.service.save(update_fields=["active"])
+        with self.assertRaises(ValueError):
+            book_confirmed(
+                "Bad Phone", "12345", self.staff, self.service, start, self.now
+            )
+        self.assertEqual(Customer.objects.count(), customers_before)

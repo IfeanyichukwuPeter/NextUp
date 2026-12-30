@@ -1,0 +1,52 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Front desk{% endblock %} · Spapal</title>
+  <link rel="stylesheet" href="{% static 'booking/app.css' %}">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="{% url 'schedule' %}" aria-label="Spapal front desk home">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span class="brand-text">
+          <span class="brand-name">Spapal</span>
+          <span class="brand-sub">Front desk</span>
+        </span>
+      </a>
+
+      {% if user.is_authenticated %}
+        <nav class="site-nav" aria-label="Primary">
+          <a class="nav-link" href="{% url 'schedule' %}"{% if request.resolver_match.url_name == 'schedule' %} aria-current="page"{% endif %}>Schedule</a>
+          <a class="nav-link" href="{% url 'book' %}"{% if request.resolver_match.url_name == 'book' %} aria-current="page"{% endif %}>New booking</a>
+          <form class="logout-form" method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+            <button class="nav-button" type="submit">Log out</button>
+          </form>
+        </nav>
+      {% endif %}
+    </div>
+  </header>
+
+  <main id="main" class="page">
+    {% if messages %}
+      <div class="flash-stack" aria-live="polite">
+        {% for message in messages %}
+          <div class="flash flash-{{ message.tags|default:'info' }}"{% if message.tags == 'error' %} role="alert"{% else %} role="status"{% endif %}>{{ message }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <p>Spapal salon · Front desk</p>
+  </footer>
+</body>
+</html>

@@ -1,4 +1,5 @@
 import os
+from datetime import time
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -64,6 +65,15 @@ TIME_ZONE = "Africa/Lagos"
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = "static/"
+STATIC_URL = "/static/"
+
+# Front desk booking window (local time).
+BOOKING_OPEN_TIME = time(9, 0)
+BOOKING_CLOSE_TIME = time(19, 0)
+BOOKING_SLOT_MINUTES = 30
+
+LOGIN_URL = "/accounts/login/"
+LOGIN_REDIRECT_URL = "/"
+LOGOUT_REDIRECT_URL = "/accounts/login/"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

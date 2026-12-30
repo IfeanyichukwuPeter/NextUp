@@ -1,0 +1,143 @@
+{% extends "booking/base.html" %}
+
+{% block title %}New booking{% endblock %}
+
+{% block content %}
+<section class="page-head" aria-labelledby="book-title">
+  <div class="page-head-copy">
+    <p class="eyebrow">Front desk</p>
+    <h1 id="book-title">New booking</h1>
+    <p class="lede">Find an open time, then add the customer's details to confirm the appointment.</p>
+  </div>
+  <a class="btn btn-quiet" href="{% url 'schedule' %}?date={{ selected_date|date:'Y-m-d' }}">Back to schedule</a>
+</section>
+
+<section class="panel" aria-labelledby="choose-title">
+  <div class="panel-head">
+    <span class="step-number" aria-hidden="true">1</span>
+    <div>
+      <h2 id="choose-title">Choose service and day</h2>
+      <p class="panel-hint">Free times are shown for the day you pick.</p>
+    </div>
+  </div>
+
+  <form class="filter-form" method="get" action="{% url 'book' %}">
+    <div class="field">
+      <label for="filter-service">Service</label>
+      <select id="filter-service" name="service" required>
+        <option value="">Select a service</option>
+        {% for item in services %}
+          <option value="{{ item.pk }}"{% if selected_service and selected_service.pk == item.pk %} selected{% endif %}>{{ item.name }} ({{ item.duration_minutes }} min)</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="filter-staff">Staff</label>
+      <select id="filter-staff" name="staff" required>
+        <option value="">Select a staff member</option>
+        {% for item in staff_members %}
+          <option value="{{ item.pk }}"{% if selected_staff and selected_staff.pk == item.pk %} selected{% endif %}>{{ item.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="filter-date">Date</label>
+      <input id="filter-date" type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}">
+    </div>
+
+    <button class="btn btn-secondary filter-submit" type="submit">Show free slots</button>
+  </form>
+</section>
+
+{% if selected_service and selected_staff %}
+  <section class="panel" aria-labelledby="slots-title">
+    <div class="panel-head">
+      <span class="step-number" aria-hidden="true">2</span>
+      <div>
+        <h2 id="slots-title">Pick a time</h2>
+        <p class="panel-hint">
+          {{ selected_service.name }} with {{ selected_staff.name }} ·
+          {{ selected_date|date:"D, j M Y" }} ·
+          {{ selected_service.duration_minutes }} min
+        </p>
+      </div>
+    </div>
+
+    {% if slots %}
+      <form class="booking-form" method="post" action="{% url 'book' %}">
+        {% csrf_token %}
+        <input type="hidden" name="service" value="{{ selected_service.pk }}">
+        <input type="hidden" name="staff" value="{{ selected_staff.pk }}">
+        <input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}">
+
+        <fieldset class="slot-fieldset">
+          <legend>Available start times</legend>
+          <div class="slot-grid">
+            {% for slot in slots %}
+              <div class="slot-choice">
+                <input class="slot-input" type="radio" name="start_at" id="slot-{{ forloop.counter }}" value="{{ slot|date:'c' }}"{% if bound_start_at and slot == bound_start_at %} checked{% endif %} required>
+                <label class="slot-option" for="slot-{{ forloop.counter }}">{{ slot|date:"H:i" }}</label>
+              </div>
+            {% endfor %}
+          </div>
+        </fieldset>
+
+        <div class="customer-fields">
+          <div class="field">
+            <label for="{{ form.name.id_for_label }}">Customer name</label>
+            {{ form.name }}
+          </div>
+
+          <div class="field">
+            <label for="{{ form.phone.id_for_label }}">Phone number</label>
+            {{ form.phone }}
+            <p class="field-hint">Use 080…, 234… or +234…</p>
+          </div>
+        </div>
+
+        <button class="btn btn-primary btn-block" type="submit">Confirm booking</button>
+      </form>
+    {% else %}
+      <div class="empty-state empty-state-compact">
+        <h3>No free slots for this date</h3>
+        <p>Try the previous or next day, or change the service or staff member.</p>
+        <div class="inline-actions">
+          <a class="btn btn-secondary btn-sm" href="{% url 'book' %}?service={{ selected_service.pk }}&amp;staff={{ selected_staff.pk }}&amp;date={{ previous_date|date:'Y-m-d' }}">Previous day</a>
+          <a class="btn btn-secondary btn-sm" href="{% url 'book' %}?service={{ selected_service.pk }}&amp;staff={{ selected_staff.pk }}&amp;date={{ next_date|date:'Y-m-d' }}">Next day</a>
+        </div>
+      </div>
+
+      {% if form.is_bound %}
+        <form class="booking-form booking-form-retry" method="post" action="{% url 'book' %}">
+          {% csrf_token %}
+          <input type="hidden" name="service" value="{{ selected_service.pk }}">
+          <input type="hidden" name="staff" value="{{ selected_staff.pk }}">
+          <input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}">
+
+          <p class="panel-hint">Your details are kept. Pick another day above to see fresh times.</p>
+          <div class="customer-fields">
+            <div class="field">
+              <label for="{{ form.name.id_for_label }}">Customer name</label>
+              {{ form.name }}
+            </div>
+
+            <div class="field">
+              <label for="{{ form.phone.id_for_label }}">Phone number</label>
+              {{ form.phone }}
+              <p class="field-hint">Use 080…, 234… or +234…</p>
+            </div>
+          </div>
+        </form>
+      {% endif %}
+    {% endif %}
+  </section>
+{% else %}
+  <section class="panel panel-placeholder" aria-label="Booking steps">
+    <p class="eyebrow">Step 2</p>
+    <h2>Free times will appear here</h2>
+    <p>Choose a service, a staff member and a date, then select <strong>Show free slots</strong>.</p>
+  </section>
+{% endif %}
+{% endblock %}

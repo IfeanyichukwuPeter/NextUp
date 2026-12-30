@@ -1,0 +1,60 @@
+{% extends "booking/base.html" %}
+
+{% block title %}{{ action_config.title }}{% endblock %}
+
+{% block content %}
+<section class="page-head" aria-labelledby="action-title">
+  <div class="page-head-copy">
+    <p class="eyebrow">Appointment action</p>
+    <h1 id="action-title">{{ action_config.title }}</h1>
+    <p class="lede">Review the booking before changing its status.</p>
+  </div>
+  <a class="btn btn-quiet" href="{% url 'schedule' %}?date={{ appointment_day|date:'Y-m-d' }}">Back to schedule</a>
+</section>
+
+<section class="panel action-panel">
+  <article class="appointment-card appointment-card-static status-{{ appointment.status|lower }}" data-status="{{ appointment.status }}">
+    <div class="appointment-time">
+      <span class="time-start">{{ display_start|date:"H:i" }}</span>
+      <span class="time-end">{{ display_end|date:"H:i" }}</span>
+    </div>
+
+    <div class="appointment-main">
+      <div class="appointment-top">
+        <h2 class="customer-name">{{ appointment.customer.name }}</h2>
+        <span class="status-badge status-badge-{{ appointment.status|lower }}">{{ appointment.get_status_display }}</span>
+      </div>
+
+      <a class="phone-link" href="tel:{{ appointment.customer.phone }}">{{ appointment.customer.phone }}</a>
+
+      <dl class="appointment-meta">
+        <div>
+          <dt>Day</dt>
+          <dd>{{ display_start|date:"D, j M Y" }}</dd>
+        </div>
+        <div>
+          <dt>Service</dt>
+          <dd>{{ appointment.service.name }}</dd>
+        </div>
+        <div>
+          <dt>Staff</dt>
+          <dd>{{ appointment.staff.name }}</dd>
+        </div>
+      </dl>
+    </div>
+  </article>
+
+  {% if can_perform %}
+    <p class="confirmation-copy">{{ action_config.helper }}</p>
+
+    <form class="action-form" method="post" action="{{ request.path }}">
+      {% csrf_token %}
+      <button class="btn btn-danger" type="submit">{{ action_config.button }}</button>
+      <a class="btn btn-quiet" href="{% url 'schedule' %}?date={{ appointment_day|date:'Y-m-d' }}">Keep appointment</a>
+    </form>
+  {% else %}
+    <div class="flash flash-info action-notice" role="status">{{ unavailable_message }}</div>
+    <a class="btn btn-secondary" href="{% url 'schedule' %}?date={{ appointment_day|date:'Y-m-d' }}">Back to schedule</a>
+  {% endif %}
+</section>
+{% endblock %}
