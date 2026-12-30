@@ -80,13 +80,14 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 if DATABASE_URL:
-    DATABASES = {
-        "default": dj_database_url.parse(
-            DATABASE_URL,
-            conn_max_age=600,
-            conn_health_checks=True,
-        )
-    }
+    parsed_database = dj_database_url.parse(
+        DATABASE_URL,
+        conn_max_age=0,
+        conn_health_checks=True,
+    )
+    if parsed_database.get("ENGINE", "").endswith("postgresql"):
+        parsed_database["DISABLE_SERVER_SIDE_CURSORS"] = True
+    DATABASES = {"default": parsed_database}
 else:
     DATABASES = {
         "default": {
