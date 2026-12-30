@@ -1,0 +1,68 @@
+{% extends "booking/base.html" %}
+
+{% block title %}Your waitlist offer{% endblock %}
+
+{% block content %}
+<section class="page-head" aria-labelledby="offer-title">
+  <div class="page-head-copy">
+    <p class="eyebrow">Waitlist offer</p>
+    <h1 id="offer-title">
+      {% if state == "active" %}A slot is available{% elif state == "booked" %}Offer booked{% elif state == "declined" %}Offer declined{% else %}Offer expired{% endif %}
+    </h1>
+    <p class="lede">{{ service_name }}</p>
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="offer-details-title" data-state="{{ state }}">
+  {% if state == "active" %}
+    <div class="flash flash-success" role="status">This slot is being held for you until the expiry time below.</div>
+  {% elif state == "booked" %}
+    <div class="flash flash-success" role="status">This offer has been booked and confirmed.</div>
+  {% elif state == "declined" %}
+    <div class="flash flash-info" role="status">This offer was declined.</div>
+  {% else %}
+    <div class="flash flash-warning" role="status">This offer has expired and the slot has been released.</div>
+  {% endif %}
+
+  <h2 id="offer-details-title">Slot details</h2>
+  <dl class="pay-details">
+    <div>
+      <dt>Service</dt>
+      <dd>{{ service_name }}</dd>
+    </div>
+    <div>
+      <dt>Time</dt>
+      <dd>
+        <time datetime="{{ start_at|date:'c' }}">{{ start_at|date:"D, j M Y, H:i" }}</time>
+        <span class="time-range">to {{ end_at|date:"H:i" }}</span>
+      </dd>
+    </div>
+    {% if deposit_required %}
+      <div>
+        <dt>Deposit</dt>
+        <dd>{{ amount_display }}</dd>
+      </div>
+    {% endif %}
+    <div>
+      <dt>Expires</dt>
+      <dd><time datetime="{{ expires_at|date:'c' }}">{{ expires_at|date:"D, j M Y, H:i" }}</time></dd>
+    </div>
+  </dl>
+
+  {% if state == "active" %}
+    <p class="confirmation-copy">
+      {% if deposit_required %}Claim this slot, then pay the deposit to confirm it.{% else %}Claim this slot to confirm your appointment.{% endif %}
+    </p>
+    <div class="offer-actions">
+      <form method="post" action="{{ claim_url }}">
+        {% csrf_token %}
+        <button class="btn btn-primary btn-block" type="submit">Claim slot</button>
+      </form>
+      <form method="post" action="{{ decline_url }}">
+        {% csrf_token %}
+        <button class="btn btn-quiet btn-block" type="submit">Decline</button>
+      </form>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

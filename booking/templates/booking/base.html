@@ -24,6 +24,7 @@
         <nav class="site-nav" aria-label="Primary">
           <a class="nav-link" href="{% url 'schedule' %}"{% if request.resolver_match.url_name == 'schedule' %} aria-current="page"{% endif %}>Schedule</a>
           <a class="nav-link" href="{% url 'book' %}"{% if request.resolver_match.url_name == 'book' %} aria-current="page"{% endif %}>New booking</a>
+          <a class="nav-link" href="{% url 'waitlist' %}"{% if request.resolver_match.url_name == 'waitlist' %} aria-current="page"{% endif %}>Waitlist</a>
           <form class="logout-form" method="post" action="{% url 'logout' %}">
             {% csrf_token %}
             <button class="nav-button" type="submit">Log out</button>

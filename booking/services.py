@@ -303,6 +303,9 @@ def mark_paid(reference, amount_kobo, now=None):
             # This is the only place an EXPIRED appointment may be confirmed.
             appointment.status = AppointmentStatus.CONFIRMED
             appointment.save(update_fields=["status"])
+            from . import waitlist
+
+            waitlist.mark_booked_for_appointment(appointment)
         else:
             payment.status = PaymentStatus.NEEDS_REFUND
             payment.paid_at = None
@@ -357,6 +360,9 @@ def confirm(appointment, now=None):
         else:
             locked.status = AppointmentStatus.CONFIRMED
             locked.save(update_fields=["status"])
+            from . import waitlist
+
+            waitlist.mark_booked_for_appointment(locked)
 
     # Update the caller's instance after the transaction has committed, so the
     # EXPIRED status is never rolled back by the BookingError raised below.
@@ -401,4 +407,8 @@ def _transition(appointment, target_status, now):
         locked.save(update_fields=["status"])
 
     appointment.status = target_status
+    if target_status == AppointmentStatus.CANCELLED:
+        from . import waitlist
+
+        waitlist.appointment_cancelled(locked, now)
     return appointment

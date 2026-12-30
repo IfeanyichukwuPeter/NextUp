@@ -25,6 +25,33 @@ urlpatterns = [
         views.appointment_payment_link,
         name="appointment_payment_link",
     ),
+    path("waitlist/", views.waitlist_page, name="waitlist"),
+    path("waitlist/add/", views.waitlist_add, name="waitlist_add"),
+    path(
+        "waitlist/remove/",
+        views.waitlist_remove_form,
+        name="waitlist_remove_form",
+    ),
+    path(
+        "waitlist/<int:pk>/remove/",
+        views.waitlist_remove,
+        name="waitlist_remove",
+    ),
+    path(
+        "offer/<str:token>/",
+        views.waitlist_offer,
+        name="waitlist_offer",
+    ),
+    path(
+        "offer/<str:token>/claim/",
+        views.waitlist_offer_claim,
+        name="waitlist_offer_claim",
+    ),
+    path(
+        "offer/<str:token>/decline/",
+        views.waitlist_offer_decline,
+        name="waitlist_offer_decline",
+    ),
     path("pay/<str:reference>/", views.pay, name="pay"),
     path("pay/<str:reference>/fake/", views.pay_fake, name="pay_fake"),
     path(

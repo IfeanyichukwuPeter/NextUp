@@ -1,0 +1,107 @@
+{% extends "booking/base.html" %}
+
+{% block title %}Waitlist{% endblock %}
+
+{% block content %}
+<section class="page-head" aria-labelledby="waitlist-title">
+  <div class="page-head-copy">
+    <p class="eyebrow">Slot waiting list</p>
+    <h1 id="waitlist-title">Waitlist</h1>
+    <p class="lede">Customers waiting for a cancellation. The oldest matching entry gets the next freed slot.</p>
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="waitlist-add-title">
+  <h2 id="waitlist-add-title">Add to waitlist</h2>
+  <form class="stack-form" method="post" action="{% url 'waitlist_add' %}">
+    {% csrf_token %}
+    <div class="field">
+      <label for="{{ form.name.id_for_label }}">Customer name</label>
+      {{ form.name }}
+    </div>
+    <div class="field">
+      <label for="{{ form.phone.id_for_label }}">Phone</label>
+      {{ form.phone }}
+    </div>
+    <div class="field">
+      <label for="{{ form.service.id_for_label }}">Service</label>
+      <select name="service" id="{{ form.service.id_for_label }}" required>
+        <option value="">Choose a service</option>
+        {% for service in services %}
+          <option value="{{ service.pk }}">{{ service.name }} ({{ service.duration_minutes }} min)</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="{{ form.staff.id_for_label }}">Staff</label>
+      <select name="staff" id="{{ form.staff.id_for_label }}">
+        <option value="">Anyone</option>
+        {% for member in staff_members %}
+          <option value="{{ member.pk }}">{{ member.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="{{ form.date.id_for_label }}">Preferred date</label>
+      {{ form.date }}
+    </div>
+    <button class="btn btn-primary" type="submit">Add to waitlist</button>
+  </form>
+</section>
+
+<section aria-labelledby="waitlist-entries-title">
+  <h2 id="waitlist-entries-title">Waiting customers</h2>
+  {% if entries %}
+    <ol class="waitlist-list" aria-label="Waitlist entries">
+      {% for entry in entries %}
+        <li class="waitlist-card" data-status="{{ entry.status }}">
+          <div class="waitlist-top">
+            <h3>{{ entry.customer.name }}</h3>
+            <span class="status-badge status-badge-{{ entry.status|lower }}">{{ entry.get_status_display }}</span>
+          </div>
+          <a class="phone-link" href="tel:{{ entry.customer.phone }}">{{ entry.customer.phone }}</a>
+          <dl class="appointment-meta">
+            <div>
+              <dt>Service</dt>
+              <dd>{{ entry.service.name }}</dd>
+            </div>
+            <div>
+              <dt>Staff</dt>
+              <dd>{% if entry.staff %}{{ entry.staff.name }}{% else %}Anyone{% endif %}</dd>
+            </div>
+            <div>
+              <dt>Date</dt>
+              <dd><time datetime="{{ entry.date|date:'Y-m-d' }}">{{ entry.date|date:"D, j M Y" }}</time></dd>
+            </div>
+            <div>
+              <dt>Status</dt>
+              <dd>{{ entry.status }}</dd>
+            </div>
+          </dl>
+
+          {% if entry.active_offer %}
+            <div class="link-box">
+              <label for="offer-link-{{ entry.pk }}">Active offer link</label>
+              <input class="copy-field" id="offer-link-{{ entry.pk }}" type="text" readonly value="{{ entry.offer_url }}">
+              <p class="field-hint">Expires {{ entry.active_offer.expires_at|date:"D, j M Y, H:i" }}</p>
+            </div>
+          {% endif %}
+
+          {% if entry.status == "WAITING" or entry.status == "OFFERED" %}
+            <form class="inline-action-form" method="post" action="{% url 'waitlist_remove' entry.pk %}">
+              {% csrf_token %}
+              <button class="btn btn-secondary btn-sm" type="submit">Remove</button>
+            </form>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+  {% else %}
+    <section class="empty-state" aria-labelledby="waitlist-empty-title">
+      <p class="eyebrow">Nobody waiting</p>
+      <h3 id="waitlist-empty-title">The waitlist is empty</h3>
+      <p>Add a customer above to offer them the next freed slot.</p>
+    </section>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,7 +1,15 @@
 from django.contrib import admin
 
 from .forms import ServiceAdminForm
-from .models import Appointment, Customer, Payment, Service, Staff
+from .models import (
+    Appointment,
+    Customer,
+    Payment,
+    Service,
+    Staff,
+    WaitlistEntry,
+    WaitlistOffer,
+)
 from .money import format_naira
 
 
@@ -82,3 +90,16 @@ class PaymentAdmin(admin.ModelAdmin):
     @admin.display(description="Amount", ordering="amount_kobo")
     def amount(self, obj):
         return format_naira(obj.amount_kobo)
+
+
+@admin.register(WaitlistEntry)
+class WaitlistEntryAdmin(admin.ModelAdmin):
+    list_display = ("customer", "service", "staff", "date", "status")
+    list_filter = ("status", "date")
+
+
+@admin.register(WaitlistOffer)
+class WaitlistOfferAdmin(admin.ModelAdmin):
+    list_display = ("entry", "staff", "start_at", "expires_at")
+    search_fields = ("token", "entry__customer__name")
+

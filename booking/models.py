@@ -158,6 +158,96 @@ class PaymentStatus(models.TextChoices):
     REFUNDED = "REFUNDED", "Refunded"
 
 
+class WaitlistEntryStatus(models.TextChoices):
+    WAITING = "WAITING", "Waiting"
+    OFFERED = "OFFERED", "Offered"
+    BOOKED = "BOOKED", "Booked"
+    REMOVED = "REMOVED", "Removed"
+
+
+WaitlistStatus = WaitlistEntryStatus
+WAITING = WaitlistEntryStatus.WAITING
+OFFERED = WaitlistEntryStatus.OFFERED
+BOOKED = WaitlistEntryStatus.BOOKED
+REMOVED = WaitlistEntryStatus.REMOVED
+
+
+class WaitlistEntry(models.Model):
+    Status = WaitlistEntryStatus
+    WAITING = WaitlistEntryStatus.WAITING
+    OFFERED = WaitlistEntryStatus.OFFERED
+    BOOKED = WaitlistEntryStatus.BOOKED
+    REMOVED = WaitlistEntryStatus.REMOVED
+
+    customer = models.ForeignKey(
+        Customer,
+        on_delete=models.PROTECT,
+        related_name="waitlist_entries",
+    )
+    service = models.ForeignKey(
+        Service,
+        on_delete=models.PROTECT,
+        related_name="waitlist_entries",
+    )
+    staff = models.ForeignKey(
+        Staff,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="waitlist_entries",
+    )
+    date = models.DateField()
+    status = models.CharField(
+        max_length=20,
+        choices=WaitlistEntryStatus.choices,
+        default=WaitlistEntryStatus.WAITING,
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+
+    def __str__(self):
+        return f"{self.customer} - {self.service} ({self.date})"
+
+
+def generate_waitlist_token():
+    return secrets.token_urlsafe(24)
+
+
+class WaitlistOffer(models.Model):
+    entry = models.ForeignKey(
+        WaitlistEntry,
+        on_delete=models.PROTECT,
+        related_name="offers",
+    )
+    appointment = models.OneToOneField(
+        Appointment,
+        on_delete=models.PROTECT,
+        related_name="waitlist_offer",
+    )
+    token = models.CharField(
+        max_length=64,
+        unique=True,
+        default=generate_waitlist_token,
+    )
+    staff = models.ForeignKey(
+        Staff,
+        on_delete=models.PROTECT,
+        related_name="waitlist_offers",
+    )
+    start_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entry", "staff", "start_at"],
+                name="waitlist_offer_unique_entry_staff_start",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Offer {self.token} for {self.entry}"
+
+
 class Payment(models.Model):
     Method = PaymentMethod
     Status = PaymentStatus

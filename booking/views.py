@@ -12,17 +12,21 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_http_methods, require_safe
 
-from . import payments, services
-from .forms import BookingForm
+from . import payments, services, waitlist as waitlist_service
+from .forms import BookingForm, WaitlistForm
 from .money import format_naira
 from .models import (
     Appointment,
     AppointmentStatus,
+    Customer,
     Payment,
     PaymentMethod,
     PaymentStatus,
     Service,
     Staff,
+    WaitlistEntry,
+    WaitlistEntryStatus,
+    WaitlistOffer,
 )
 from .services import BookingError, available_slots, book_appointment
 
@@ -520,6 +524,156 @@ def payment_refunded(request, pk):
         "now": now,
     }
     return render(request, "booking/confirm_refund.html", context)
+
+
+@login_required
+@require_safe
+def waitlist_page(request):
+    now = timezone.now()
+    entries = list(
+        WaitlistEntry.objects.select_related(
+            "customer", "service", "staff"
+        )
+        .prefetch_related("offers__appointment")
+        .order_by("created_at", "pk")
+    )
+    for entry in entries:
+        active_offer = None
+        for offer in entry.offers.all():
+            if (
+                offer.appointment.status == AppointmentStatus.HELD
+                and offer.expires_at > now
+            ):
+                active_offer = offer
+                break
+        entry.active_offer = active_offer
+        entry.offer_url = (
+            request.build_absolute_uri(
+                reverse("waitlist_offer", kwargs={"token": active_offer.token})
+            )
+            if active_offer is not None
+            else None
+        )
+
+    context = {
+        "entries": entries,
+        "form": WaitlistForm(),
+        "services": Service.objects.filter(active=True).order_by("name"),
+        "staff_members": Staff.objects.filter(active=True).order_by("name"),
+        "now": now,
+    }
+    return render(request, "booking/waitlist.html", context)
+
+
+@login_required
+@require_http_methods(["POST"])
+def waitlist_add(request):
+    now = timezone.now()
+    form = WaitlistForm(request.POST)
+    if form.is_valid():
+        customer, _created = Customer.objects.get_or_create(
+            phone=form.cleaned_data["phone"],
+            defaults={"name": form.cleaned_data["name"]},
+        )
+        WaitlistEntry.objects.create(
+            customer=customer,
+            service=form.cleaned_data["service"],
+            staff=form.cleaned_data.get("staff"),
+            date=form.cleaned_data["date"],
+            status=WaitlistEntryStatus.WAITING,
+            created_at=now,
+        )
+        messages.success(request, f"{customer.name} added to the waitlist.")
+    else:
+        for field_errors in form.errors.values():
+            for error in field_errors:
+                messages.error(request, error)
+    return redirect("waitlist")
+
+
+@login_required
+@require_http_methods(["POST"])
+def waitlist_remove(request, pk):
+    entry = get_object_or_404(WaitlistEntry, pk=pk)
+    waitlist_service.remove_entry(entry, timezone.now())
+    messages.success(request, "Removed from the waitlist.")
+    return redirect("waitlist")
+
+
+@login_required
+@require_http_methods(["POST"])
+def waitlist_remove_form(request):
+    raw_pk = (
+        request.POST.get("entry")
+        or request.POST.get("pk")
+        or request.POST.get("id")
+    )
+    pk = _parse_pk(raw_pk)
+    if pk is None:
+        raise Http404
+    return waitlist_remove(request, pk)
+
+
+@require_safe
+def waitlist_offer(request, token):
+    offer = get_object_or_404(
+        WaitlistOffer.objects.select_related(
+            "entry__service", "staff", "appointment"
+        ),
+        token=token,
+    )
+    now = timezone.now()
+    state = waitlist_service.offer_state(offer, now)
+    appointment = offer.appointment
+    context = {
+        "token": offer.token,
+        "state": state,
+        "service_name": offer.entry.service.name,
+        "start_at": timezone.localtime(offer.start_at),
+        "end_at": timezone.localtime(appointment.end_at),
+        "expires_at": timezone.localtime(offer.expires_at),
+        "deposit_required": offer.entry.service.deposit_kobo > 0,
+        "amount_display": format_naira(offer.entry.service.deposit_kobo),
+        "claim_url": reverse(
+            "waitlist_offer_claim", kwargs={"token": offer.token}
+        ),
+        "decline_url": reverse(
+            "waitlist_offer_decline", kwargs={"token": offer.token}
+        ),
+    }
+    return render(request, "booking/offer.html", context)
+
+
+@require_http_methods(["POST"])
+def waitlist_offer_claim(request, token):
+    offer = get_object_or_404(WaitlistOffer, token=token)
+    now = timezone.now()
+    try:
+        appointment, payment = waitlist_service.claim_offer(offer, now)
+    except BookingError as exc:
+        messages.error(request, str(exc))
+        return redirect("waitlist_offer", token=token)
+
+    if payment is not None and payment.status == PaymentStatus.PENDING:
+        messages.success(
+            request, "Offer claimed. Pay the deposit to confirm your booking."
+        )
+        return redirect("pay", reference=payment.reference)
+    messages.success(request, "Offer claimed. Your appointment is confirmed.")
+    return redirect("waitlist_offer", token=token)
+
+
+@require_http_methods(["POST"])
+def waitlist_offer_decline(request, token):
+    offer = get_object_or_404(WaitlistOffer, token=token)
+    now = timezone.now()
+    try:
+        waitlist_service.decline_offer(offer, now)
+    except BookingError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Offer declined.")
+    return redirect("waitlist_offer", token=token)
 
 
 @login_required
