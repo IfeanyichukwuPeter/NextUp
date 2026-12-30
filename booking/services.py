@@ -14,6 +14,7 @@ from .models import (
     Payment,
     PaymentMethod,
     PaymentStatus,
+    Staff,
 )
 
 
@@ -98,12 +99,17 @@ def is_slot_free(staff, start_at, end_at, now=None):
 
 
 def create_hold(customer, staff, service, start_at, now=None):
-    """Atomically check slot availability and create a 10-minute hold."""
+    """Atomically check slot availability and create a hold."""
     with transaction.atomic():
         now = _resolve_now(now)
         _require_aware(start_at, "start_at")
 
-        if not staff.active:
+        # Serialize all slot checks and writes for this staff member. On
+        # Postgres this is a row lock; on SQLite transactions are already
+        # IMMEDIATE so the lock is a no-op but writes still serialize.
+        locked_staff = Staff.objects.select_for_update().get(pk=staff.pk)
+
+        if not locked_staff.active:
             raise BookingError("Staff is inactive.")
         if not service.active:
             raise BookingError("Service is inactive.")
@@ -113,12 +119,12 @@ def create_hold(customer, staff, service, start_at, now=None):
             raise BookingError("Start time cannot be in the past.")
 
         end_at = start_at + timedelta(minutes=service.duration_minutes)
-        if not is_slot_free(staff, start_at, end_at, now):
+        if not is_slot_free(locked_staff, start_at, end_at, now):
             raise BookingError("Slot is not available.")
 
         return Appointment.objects.create(
             customer=customer,
-            staff=staff,
+            staff=locked_staff,
             service=service,
             start_at=start_at,
             end_at=end_at,
@@ -251,13 +257,22 @@ def mark_paid(reference, amount_kobo, now=None):
     """Mark an online payment as paid and confirm, expire, or flag for refund."""
     with transaction.atomic():
         now = _resolve_now(now)
-        payment = (
-            Payment.objects.select_for_update()
+        payment_preview = (
+            Payment.objects.select_related("appointment")
             .filter(reference=reference)
             .first()
         )
-        if payment is None:
+        if payment_preview is None:
             raise BookingError("Payment not found.")
+
+        # Lock the Staff row before checking/claiming the slot so a payment
+        # cannot race with a new hold or waitlist offer for the same time.
+        Staff.objects.select_for_update().get(
+            pk=payment_preview.appointment.staff_id
+        )
+        payment = Payment.objects.select_for_update().get(
+            pk=payment_preview.pk
+        )
         if amount_kobo != payment.amount_kobo:
             raise BookingError("Payment amount does not match.")
 

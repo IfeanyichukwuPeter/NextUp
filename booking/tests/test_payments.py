@@ -433,6 +433,7 @@ class MarkPaidTests(PaymentServiceTestCase):
         self.assertIsNone(payment.paid_at)
 
 
+@override_settings(FAKE_PAYMENTS_ENABLED=True)
 class PaymentViewTestCase(TestCase):
     @classmethod
     def setUpTestData(cls):

@@ -36,9 +36,17 @@ class PhoneAndModelTests(TestCase):
     def test_settings_timezone_and_sqlite_mode(self):
         self.assertEqual(settings.TIME_ZONE, "Africa/Lagos")
         self.assertTrue(settings.USE_TZ)
-        self.assertEqual(
-            settings.DATABASES["default"]["OPTIONS"]["transaction_mode"], "IMMEDIATE"
-        )
+        engine = settings.DATABASES["default"]["ENGINE"]
+        if engine.endswith("sqlite3"):
+            self.assertEqual(
+                settings.DATABASES["default"]["OPTIONS"]["transaction_mode"],
+                "IMMEDIATE",
+            )
+        else:
+            self.assertNotIn(
+                "transaction_mode",
+                settings.DATABASES["default"].get("OPTIONS", {}),
+            )
 
     def test_normalize_phone_accepts_supported_prefixes(self):
         for raw in ("08012345678", "2348012345678", "+2348012345678"):

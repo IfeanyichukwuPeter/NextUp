@@ -45,6 +45,11 @@ def _resolve_now(now):
     return resolved
 
 
+def _lock_staff(staff_or_pk):
+    staff_pk = staff_or_pk if isinstance(staff_or_pk, int) else staff_or_pk.pk
+    return Staff.objects.select_for_update().get(pk=staff_pk)
+
+
 def _offer_duration():
     return timedelta(
         minutes=int(getattr(settings, "OFFER_MINUTES", OFFER_MINUTES))
@@ -120,15 +125,16 @@ def offer_slot(staff, start_at, now=None):
     or does not fit in the free gap are skipped. Returns the new offer or None.
     """
     now = _resolve_now(now)
-    if isinstance(staff, int):
-        staff = Staff.objects.get(pk=staff)
     if timezone.is_naive(start_at):
         raise BookingError("start_at must be a timezone-aware datetime.")
     if start_at - now < _minimum_notice():
         return None
 
+    staff_pk = staff if isinstance(staff, int) else staff.pk
     day = timezone.localtime(start_at).date()
     with transaction.atomic():
+        # Lock the staff row before checking the slot and writing an offer.
+        staff = _lock_staff(staff_pk)
         already_offered = WaitlistOffer.objects.filter(
             staff=staff, start_at=start_at
         ).values_list("entry_id", flat=True)
@@ -206,12 +212,16 @@ def expire_offer(offer, now=None):
     """Expire an offer that was not claimed in time."""
     now = _resolve_now(now)
     with transaction.atomic():
+        preview = WaitlistOffer.objects.only("pk", "staff_id").get(pk=offer.pk)
+        _lock_staff(preview.staff_id)
         locked = (
             WaitlistOffer.objects.select_for_update()
             .select_related("appointment", "entry", "staff")
             .get(pk=offer.pk)
         )
         if locked.appointment.status != AppointmentStatus.HELD:
+            return None
+        if locked.expires_at > now:
             return None
         _close_offer(locked, now, AppointmentStatus.EXPIRED)
         return locked
@@ -226,13 +236,19 @@ def claim_offer(offer_or_token, now=None):
     """
     now = _resolve_now(now)
     with transaction.atomic():
+        if isinstance(offer_or_token, WaitlistOffer):
+            preview = WaitlistOffer.objects.only("pk", "staff_id").get(
+                pk=offer_or_token.pk
+            )
+        else:
+            preview = WaitlistOffer.objects.only("pk", "staff_id").get(
+                token=offer_or_token
+            )
+        _lock_staff(preview.staff_id)
         query = WaitlistOffer.objects.select_for_update().select_related(
             "appointment", "entry", "staff"
         )
-        if isinstance(offer_or_token, WaitlistOffer):
-            offer = query.get(pk=offer_or_token.pk)
-        else:
-            offer = query.get(token=offer_or_token)
+        offer = query.get(pk=preview.pk)
 
         appointment = Appointment.objects.select_for_update().get(
             pk=offer.appointment_id
@@ -286,13 +302,19 @@ def decline_offer(offer_or_token, now=None):
     now = _resolve_now(now)
     expired = False
     with transaction.atomic():
+        if isinstance(offer_or_token, WaitlistOffer):
+            preview = WaitlistOffer.objects.only("pk", "staff_id").get(
+                pk=offer_or_token.pk
+            )
+        else:
+            preview = WaitlistOffer.objects.only("pk", "staff_id").get(
+                token=offer_or_token
+            )
+        _lock_staff(preview.staff_id)
         query = WaitlistOffer.objects.select_for_update().select_related(
             "appointment", "entry", "staff"
         )
-        if isinstance(offer_or_token, WaitlistOffer):
-            offer = query.get(pk=offer_or_token.pk)
-        else:
-            offer = query.get(token=offer_or_token)
+        offer = query.get(pk=preview.pk)
 
         if offer.appointment.status == AppointmentStatus.CANCELLED:
             return offer
@@ -313,12 +335,24 @@ def remove_entry(entry, now=None):
     """Remove a waitlist entry, releasing any active offer."""
     now = _resolve_now(now)
     with transaction.atomic():
+        offer_preview = (
+            WaitlistOffer.objects.filter(
+                entry_id=entry.pk,
+                appointment__status=AppointmentStatus.HELD,
+            )
+            .order_by("-pk")
+            .values("staff_id")
+            .first()
+        )
+        if offer_preview is not None:
+            _lock_staff(offer_preview["staff_id"])
         locked = WaitlistEntry.objects.select_for_update().get(pk=entry.pk)
         locked.status = WaitlistEntryStatus.REMOVED
         locked.save(update_fields=["status"])
 
         offer = (
-            WaitlistOffer.objects.select_related("appointment", "staff")
+            WaitlistOffer.objects.select_for_update()
+            .select_related("appointment", "staff")
             .filter(
                 entry=locked,
                 appointment__status=AppointmentStatus.HELD,
@@ -352,19 +386,21 @@ def mark_booked_for_appointment(appointment):
 def appointment_cancelled(appointment, now=None):
     """React to a cancelled appointment: return its entry and offer the slot."""
     now = _resolve_now(now)
-    offer = (
-        WaitlistOffer.objects.select_related("entry")
-        .filter(appointment=appointment)
-        .first()
-    )
-    if offer is not None and offer.entry.status == WaitlistEntryStatus.OFFERED:
-        entry = WaitlistEntry.objects.select_for_update().get(
-            pk=offer.entry_id
+    with transaction.atomic():
+        _lock_staff(appointment.staff_id)
+        offer = (
+            WaitlistOffer.objects.select_related("entry")
+            .filter(appointment=appointment)
+            .first()
         )
-        if entry.status == WaitlistEntryStatus.OFFERED:
-            entry.status = WaitlistEntryStatus.WAITING
-            entry.save(update_fields=["status"])
-    offer_slot(appointment.staff, appointment.start_at, now)
+        if offer is not None and offer.entry.status == WaitlistEntryStatus.OFFERED:
+            entry = WaitlistEntry.objects.select_for_update().get(
+                pk=offer.entry_id
+            )
+            if entry.status == WaitlistEntryStatus.OFFERED:
+                entry.status = WaitlistEntryStatus.WAITING
+                entry.save(update_fields=["status"])
+        offer_slot(appointment.staff, appointment.start_at, now)
 
 
 def process_expired(now=None):
@@ -376,15 +412,54 @@ def process_expired(now=None):
     with transaction.atomic():
         processed_appointments = set()
 
-        offers = list(
+        offer_candidates = list(
             WaitlistOffer.objects.filter(
                 expires_at__lte=now,
                 appointment__status=AppointmentStatus.HELD,
-            )
-            .select_related("appointment", "entry", "staff")
-            .order_by("expires_at", "pk")
+            ).order_by("expires_at", "pk")
         )
-        for offer in offers:
+        hold_candidates = list(
+            Appointment.objects.filter(
+                status=AppointmentStatus.HELD,
+                hold_expires_at__lte=now,
+            ).order_by("hold_expires_at", "pk")
+        )
+
+        # Lock all involved staff rows first, in a stable order, before
+        # claiming offers or holds. This serializes competing job runs.
+        staff_ids = {offer.staff_id for offer in offer_candidates}
+        staff_ids.update(
+            appointment.staff_id for appointment in hold_candidates
+        )
+        if hold_candidates:
+            staff_ids.update(
+                WaitlistOffer.objects.filter(
+                    appointment_id__in=[
+                        appointment.pk for appointment in hold_candidates
+                    ]
+                ).values_list("staff_id", flat=True)
+            )
+        if staff_ids:
+            list(
+                Staff.objects.select_for_update()
+                .filter(pk__in=staff_ids)
+                .order_by("pk")
+            )
+
+        for candidate in offer_candidates:
+            # Claim the offer row and re-check it after any competing run.
+            offer = (
+                WaitlistOffer.objects.select_for_update()
+                .select_related("appointment", "entry", "staff")
+                .filter(
+                    pk=candidate.pk,
+                    expires_at__lte=now,
+                    appointment__status=AppointmentStatus.HELD,
+                )
+                .first()
+            )
+            if offer is None:
+                continue
             appointment = Appointment.objects.select_for_update().get(
                 pk=offer.appointment_id
             )
@@ -411,10 +486,18 @@ def process_expired(now=None):
             .order_by("hold_expires_at", "pk")
         )
         for appointment in holds:
-            locked = Appointment.objects.select_for_update().get(
-                pk=appointment.pk
+            locked = (
+                Appointment.objects.select_for_update()
+                .filter(
+                    pk=appointment.pk,
+                    status=AppointmentStatus.HELD,
+                    hold_expires_at__lte=now,
+                )
+                .first()
             )
-            if locked.status != AppointmentStatus.HELD:
+            if locked is None:
+                continue
+            if locked.pk in processed_appointments:
                 continue
             locked.status = AppointmentStatus.EXPIRED
             locked.save(update_fields=["status"])
@@ -422,7 +505,8 @@ def process_expired(now=None):
             expired_holds += 1
 
             offer = (
-                WaitlistOffer.objects.select_related("entry", "staff")
+                WaitlistOffer.objects.select_for_update()
+                .select_related("entry", "staff")
                 .filter(appointment=locked)
                 .first()
             )

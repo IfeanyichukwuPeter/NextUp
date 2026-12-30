@@ -4,6 +4,7 @@ from datetime import date, datetime, time, timedelta
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.management import call_command
 from django.db.models import Q
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
@@ -674,6 +675,16 @@ def waitlist_offer_decline(request, token):
     else:
         messages.success(request, "Offer declined.")
     return redirect("waitlist_offer", token=token)
+
+
+@login_required
+@require_http_methods(["POST"])
+def demo_run_jobs(request):
+    if not getattr(settings, "DEMO_MODE", False):
+        raise Http404
+    call_command("run_jobs")
+    messages.success(request, "Reminders and waitlist processed.")
+    return redirect("schedule")
 
 
 @login_required

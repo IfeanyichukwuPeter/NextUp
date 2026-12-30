@@ -350,3 +350,12 @@ class Reminder(models.Model):
 
     def __str__(self):
         return f"{self.kind} reminder for {self.appointment_id} ({self.status})"
+
+
+class DemoState(models.Model):
+    """Tracks when the demo dataset was last seeded."""
+
+    last_seeded_at = models.DateTimeField(default=timezone.now)
+
+    def __str__(self):
+        return f"Demo state (last seeded {self.last_seeded_at})"
