@@ -293,3 +293,60 @@ class Payment(models.Model):
 
     def __str__(self):
         return f"{self.reference} ({self.status})"
+
+
+class ReminderKind(models.TextChoices):
+    DAY_BEFORE = "DAY_BEFORE", "Day before"
+    TWO_HOURS = "TWO_HOURS", "Two hours before"
+
+
+class ReminderStatus(models.TextChoices):
+    PENDING = "PENDING", "Pending"
+    SENT = "SENT", "Sent"
+    FAILED = "FAILED", "Failed"
+
+
+# Convenient aliases matching the other booking models.
+DAY_BEFORE = ReminderKind.DAY_BEFORE
+TWO_HOURS = ReminderKind.TWO_HOURS
+PENDING = ReminderStatus.PENDING
+SENT = ReminderStatus.SENT
+FAILED = ReminderStatus.FAILED
+
+
+class Reminder(models.Model):
+    Kind = ReminderKind
+    Status = ReminderStatus
+    DAY_BEFORE = ReminderKind.DAY_BEFORE
+    TWO_HOURS = ReminderKind.TWO_HOURS
+    PENDING = ReminderStatus.PENDING
+    SENT = ReminderStatus.SENT
+    FAILED = ReminderStatus.FAILED
+
+    appointment = models.ForeignKey(
+        Appointment,
+        on_delete=models.PROTECT,
+        related_name="reminders",
+    )
+    kind = models.CharField(
+        max_length=20,
+        choices=ReminderKind.choices,
+    )
+    status = models.CharField(
+        max_length=10,
+        choices=ReminderStatus.choices,
+        default=ReminderStatus.PENDING,
+    )
+    attempts = models.PositiveIntegerField(default=0)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["appointment", "kind"],
+                name="reminder_unique_appointment_kind",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.kind} reminder for {self.appointment_id} ({self.status})"
