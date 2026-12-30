@@ -192,8 +192,14 @@ def schedule(request):
         else:
             appointment.deposit_state = "Needs refund"
 
-    needs_refund_payments = list(
-        Payment.objects.filter(status=PaymentStatus.NEEDS_REFUND)
+    refund_alerts = list(
+        Payment.objects.filter(
+            Q(status=PaymentStatus.NEEDS_REFUND)
+            | Q(
+                status=PaymentStatus.PAID,
+                appointment__status=AppointmentStatus.CANCELLED,
+            )
+        )
         .select_related(
             "appointment__customer",
             "appointment__service",
@@ -201,6 +207,12 @@ def schedule(request):
         )
         .order_by("created_at", "pk")
     )
+    for payment in refund_alerts:
+        payment.refund_label = (
+            "Needs refund"
+            if payment.status == PaymentStatus.NEEDS_REFUND
+            else "Cancelled: decide refund"
+        )
 
     context = {
         "selected_date": selected_date,
@@ -209,7 +221,8 @@ def schedule(request):
         "previous_date": selected_date - timedelta(days=1),
         "next_date": selected_date + timedelta(days=1),
         "appointments": appointments,
-        "needs_refund_payments": needs_refund_payments,
+        "needs_refund_payments": refund_alerts,
+        "refund_alerts": refund_alerts,
         "now": now,
     }
     return render(request, "booking/schedule.html", context)
@@ -466,6 +479,47 @@ def pay_fake(request, reference):
                 "This payment needs a refund because the slot is no longer available.",
             )
     return redirect("pay", reference=reference)
+
+
+def _can_refund_payment(payment):
+    return payment.status == PaymentStatus.NEEDS_REFUND or (
+        payment.status == PaymentStatus.PAID
+        and payment.appointment.status == AppointmentStatus.CANCELLED
+    )
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def payment_refunded(request, pk):
+    payment = get_object_or_404(
+        Payment.objects.select_related(
+            "appointment__customer",
+            "appointment__service",
+            "appointment__staff",
+        ),
+        pk=pk,
+    )
+    now = timezone.now()
+    if request.method == "POST":
+        try:
+            services.mark_refunded(payment, now)
+        except BookingError as exc:
+            messages.error(request, str(exc))
+            payment.refresh_from_db()
+        else:
+            messages.success(request, "Payment marked as refunded.")
+            return redirect(_day_url(_local_date(payment.appointment.start_at)))
+
+    context = {
+        "payment": payment,
+        "appointment": payment.appointment,
+        "display_start": timezone.localtime(payment.appointment.start_at),
+        "display_end": timezone.localtime(payment.appointment.end_at),
+        "appointment_day": _local_date(payment.appointment.start_at),
+        "can_perform": _can_refund_payment(payment),
+        "now": now,
+    }
+    return render(request, "booking/confirm_refund.html", context)
 
 
 @login_required

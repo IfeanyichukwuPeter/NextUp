@@ -27,4 +27,9 @@ urlpatterns = [
     ),
     path("pay/<str:reference>/", views.pay, name="pay"),
     path("pay/<str:reference>/fake/", views.pay_fake, name="pay_fake"),
+    path(
+        "payments/<int:pk>/refunded/",
+        views.payment_refunded,
+        name="payment_refunded",
+    ),
 ]

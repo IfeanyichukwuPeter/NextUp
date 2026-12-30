@@ -3,19 +3,20 @@
 {% block title %}Schedule{% endblock %}
 
 {% block content %}
-{% if needs_refund_payments %}
-  <section class="refund-warning" role="alert" aria-labelledby="refund-title" data-status="NEEDS_REFUND">
+{% if refund_alerts %}
+  <section class="refund-warning" role="alert" aria-labelledby="refund-title">
     <h2 id="refund-title">Payments needing a refund</h2>
-    <p>These payments were received after the slot was no longer available. The appointment was not confirmed.</p>
+    <p>Review these deposits and mark them refunded once the refund has been arranged.</p>
     <ul class="refund-list">
-      {% for payment in needs_refund_payments %}
-        <li data-status="NEEDS_REFUND">
+      {% for payment in refund_alerts %}
+        <li data-status="{{ payment.status }}">
           <strong>{{ payment.appointment.customer.name }}</strong>
           <span>{{ payment.appointment.service.name }}</span>
           <span>{{ payment.appointment.start_at|date:"D, j M Y, H:i" }}</span>
           <span>{{ payment.amount_display }}</span>
-          <span>Needs refund</span>
+          <span class="refund-label">{{ payment.refund_label }}</span>
           <span class="refund-reference">Ref {{ payment.reference }}</span>
+          <a class="btn btn-secondary btn-sm" href="{% url 'payment_refunded' payment.pk %}">Mark refunded</a>
         </li>
       {% endfor %}
     </ul>

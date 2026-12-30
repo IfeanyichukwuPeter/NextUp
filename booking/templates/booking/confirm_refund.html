@@ -1,0 +1,68 @@
+{% extends "booking/base.html" %}
+
+{% block title %}Mark payment refunded{% endblock %}
+
+{% block content %}
+<section class="page-head" aria-labelledby="refund-title">
+  <div class="page-head-copy">
+    <p class="eyebrow">Payment action</p>
+    <h1 id="refund-title">Mark payment as refunded?</h1>
+    <p class="lede">Confirm that this deposit refund has been arranged.</p>
+  </div>
+  <a class="btn btn-quiet" href="{% url 'schedule' %}?date={{ appointment_day|date:'Y-m-d' }}">Back to schedule</a>
+</section>
+
+<section class="panel action-panel">
+  <article class="appointment-card appointment-card-static status-{{ appointment.status|lower }}" data-status="{{ appointment.status }}">
+    <div class="appointment-time">
+      <span class="time-start">{{ display_start|date:"H:i" }}</span>
+      <span class="time-end">{{ display_end|date:"H:i" }}</span>
+    </div>
+
+    <div class="appointment-main">
+      <div class="appointment-top">
+        <h2 class="customer-name">{{ appointment.customer.name }}</h2>
+        <span class="status-badge status-badge-{{ payment.status|lower }}">{{ payment.get_status_display }}</span>
+      </div>
+
+      <a class="phone-link" href="tel:{{ appointment.customer.phone }}">{{ appointment.customer.phone }}</a>
+
+      <dl class="appointment-meta">
+        <div>
+          <dt>Service</dt>
+          <dd>{{ appointment.service.name }}</dd>
+        </div>
+        <div>
+          <dt>Staff</dt>
+          <dd>{{ appointment.staff.name }}</dd>
+        </div>
+        <div>
+          <dt>Appointment</dt>
+          <dd>{{ appointment.get_status_display }}</dd>
+        </div>
+        <div>
+          <dt>Deposit</dt>
+          <dd>{{ payment.amount_display }}</dd>
+        </div>
+        <div>
+          <dt>Reference</dt>
+          <dd class="payment-reference">{{ payment.reference }}</dd>
+        </div>
+      </dl>
+    </div>
+  </article>
+
+  {% if can_perform %}
+    <p class="confirmation-copy">This marks the deposit as refunded and removes it from the schedule alerts.</p>
+
+    <form class="action-form" method="post" action="{{ request.path }}">
+      {% csrf_token %}
+      <button class="btn btn-danger" type="submit">Yes, mark as refunded</button>
+      <a class="btn btn-quiet" href="{% url 'schedule' %}?date={{ appointment_day|date:'Y-m-d' }}">Keep as is</a>
+    </form>
+  {% else %}
+    <div class="flash flash-info action-notice" role="status">This payment cannot be marked as refunded.</div>
+    <a class="btn btn-secondary" href="{% url 'schedule' %}?date={{ appointment_day|date:'Y-m-d' }}">Back to schedule</a>
+  {% endif %}
+</section>
+{% endblock %}

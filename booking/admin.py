@@ -55,10 +55,29 @@ class PaymentAdmin(admin.ModelAdmin):
         "status",
         "created_at",
         "paid_at",
+        "refunded_at",
     )
     list_filter = ("method", "status")
     search_fields = ("reference", "appointment__customer__name")
-    readonly_fields = ("reference", "created_at", "paid_at")
+    readonly_fields = (
+        "appointment",
+        "amount_kobo",
+        "method",
+        "reference",
+        "status",
+        "created_at",
+        "paid_at",
+        "refunded_at",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_readonly_fields(self, request, obj=None):
+        return tuple(field.name for field in self.model._meta.fields)
 
     @admin.display(description="Amount", ordering="amount_kobo")
     def amount(self, obj):

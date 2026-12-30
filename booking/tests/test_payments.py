@@ -30,6 +30,7 @@ from booking.services import (
     confirm,
     create_hold,
     mark_paid,
+    mark_refunded,
 )
 
 LAGOS = ZoneInfo("Africa/Lagos")
@@ -62,8 +63,9 @@ class PaymentModelTests(TestCase):
         )
         self.assertEqual(
             {choice.value for choice in PaymentStatus},
-            {"PENDING", "PAID", "NEEDS_REFUND"},
+            {"PENDING", "PAID", "NEEDS_REFUND", "REFUNDED"},
         )
+        self.assertTrue(field("refunded_at").null)
 
         payment = Payment.objects.create(
             appointment=self.appointment,

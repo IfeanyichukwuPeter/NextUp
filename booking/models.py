@@ -155,6 +155,7 @@ class PaymentStatus(models.TextChoices):
     PENDING = "PENDING", "Pending"
     PAID = "PAID", "Paid"
     NEEDS_REFUND = "NEEDS_REFUND", "Needs refund"
+    REFUNDED = "REFUNDED", "Refunded"
 
 
 class Payment(models.Model):
@@ -163,6 +164,7 @@ class Payment(models.Model):
     PENDING = PaymentStatus.PENDING
     PAID = PaymentStatus.PAID
     NEEDS_REFUND = PaymentStatus.NEEDS_REFUND
+    REFUNDED = PaymentStatus.REFUNDED
     ONLINE = PaymentMethod.ONLINE
     CASH = PaymentMethod.CASH
 
@@ -189,6 +191,7 @@ class Payment(models.Model):
     )
     created_at = models.DateTimeField(default=timezone.now)
     paid_at = models.DateTimeField(null=True, blank=True)
+    refunded_at = models.DateTimeField(null=True, blank=True)
 
     @property
     def amount_naira(self):

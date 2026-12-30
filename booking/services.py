@@ -261,7 +261,11 @@ def mark_paid(reference, amount_kobo, now=None):
         if amount_kobo != payment.amount_kobo:
             raise BookingError("Payment amount does not match.")
 
-        if payment.status in {PaymentStatus.PAID, PaymentStatus.NEEDS_REFUND}:
+        if payment.status in {
+            PaymentStatus.PAID,
+            PaymentStatus.NEEDS_REFUND,
+            PaymentStatus.REFUNDED,
+        }:
             return payment
 
         appointment = Appointment.objects.select_for_update().get(
@@ -304,6 +308,33 @@ def mark_paid(reference, amount_kobo, now=None):
             payment.paid_at = None
             payment.save(update_fields=["status", "paid_at"])
         return payment
+
+
+def mark_refunded(payment, now=None):
+    """Mark a refundable payment as refunded."""
+    now = _resolve_now(now)
+    if payment.pk is None:
+        raise BookingError("Payment must be saved before refunding.")
+
+    with transaction.atomic():
+        locked = (
+            Payment.objects.select_for_update()
+            .select_related("appointment")
+            .get(pk=payment.pk)
+        )
+        can_refund = locked.status == PaymentStatus.NEEDS_REFUND or (
+            locked.status == PaymentStatus.PAID
+            and locked.appointment.status == AppointmentStatus.CANCELLED
+        )
+        if not can_refund:
+            raise BookingError("Cannot mark this payment as refunded.")
+        locked.status = PaymentStatus.REFUNDED
+        locked.refunded_at = now
+        locked.save(update_fields=["status", "refunded_at"])
+
+    payment.status = locked.status
+    payment.refunded_at = locked.refunded_at
+    return payment
 
 
 def confirm(appointment, now=None):
