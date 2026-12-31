@@ -3,6 +3,7 @@
 {% block title %}Sign in{% endblock %}
 
 {% block content %}
+{% if DEMO_MODE %}{% include "booking/_demo_toast.html" %}{% endif %}
 <section class="auth-shell" aria-labelledby="login-title">
   <div class="panel auth-card">
     <p class="eyebrow">Front desk</p>
@@ -20,13 +21,21 @@
 
       <div class="field">
         <label for="{{ form.username.id_for_label }}">Username</label>
-        {{ form.username }}
+        {% if DEMO_MODE %}
+          <input type="text" name="username" id="{{ form.username.id_for_label }}" value="{{ DEMO_USERNAME }}" maxlength="150" autocapitalize="none" autocomplete="username" autofocus required>
+        {% else %}
+          {{ form.username }}
+        {% endif %}
         {% if form.username.errors %}{{ form.username.errors }}{% endif %}
       </div>
 
       <div class="field">
         <label for="{{ form.password.id_for_label }}">Password</label>
-        {{ form.password }}
+        {% if DEMO_MODE %}
+          <input type="password" name="password" id="{{ form.password.id_for_label }}" value="{{ DEMO_PASSWORD }}" autocomplete="current-password" required>
+        {% else %}
+          {{ form.password }}
+        {% endif %}
         {% if form.password.errors %}{{ form.password.errors }}{% endif %}
       </div>
 

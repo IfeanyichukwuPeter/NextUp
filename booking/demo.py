@@ -24,8 +24,7 @@ from .models import (
 
 DEMO_USERNAME = "demo"
 DEMO_PASSWORD = "demo12345"
-DEMO_MAX_AGE = timedelta(hours=24)
-DEMO_PUBLIC_MAX_AGE = timedelta(hours=1)
+DEMO_IDLE_TIMEOUT = timedelta(minutes=10)
 
 
 def _aware(day, hour, minute=0):
@@ -195,7 +194,7 @@ def seed_demo(reset=False, now=None):
         user = _ensure_demo_user()
         DemoState.objects.update_or_create(
             pk=1,
-            defaults={"last_seeded_at": now},
+            defaults={"last_seeded_at": now, "last_activity_at": now},
         )
 
     return {
@@ -208,8 +207,40 @@ def seed_demo(reset=False, now=None):
     }
 
 
+def _last_activity(state):
+    return state.last_activity_at or state.last_seeded_at
+
+
+def touch_activity(now=None):
+    """Record activity from the demo user."""
+    now = timezone.now() if now is None else now
+    state = DemoState.objects.order_by("pk").first()
+    if state is None:
+        DemoState.objects.create(
+            pk=1,
+            last_seeded_at=now,
+            last_activity_at=now,
+        )
+    else:
+        DemoState.objects.filter(pk=state.pk).update(last_activity_at=now)
+
+
+def maybe_reseed_on_entry(now=None):
+    """Reset the shared demo if there has been no activity for ten minutes."""
+    now = timezone.now() if now is None else now
+    state = DemoState.objects.order_by("pk").first()
+    if (
+        state is not None
+        and now - _last_activity(state) < DEMO_IDLE_TIMEOUT
+    ):
+        DemoState.objects.filter(pk=state.pk).update(last_activity_at=now)
+        return False
+    seed_demo(reset=True, now=now)
+    return True
+
+
 def maybe_reseed_on_login(user, now=None):
-    """Refresh an old demo dataset when the demo account logs in."""
+    """Refresh an idle demo dataset when the demo account logs in."""
     from django.conf import settings
 
     if not getattr(settings, "DEMO_MODE", False):
@@ -217,23 +248,12 @@ def maybe_reseed_on_login(user, now=None):
     if getattr(user, "username", None) != DEMO_USERNAME:
         return False
 
-    now = timezone.now() if now is None else now
-    state = DemoState.objects.first()
-    if state is not None and now - state.last_seeded_at <= DEMO_MAX_AGE:
-        return False
-
-    seed_demo(reset=True, now=now)
-    return True
+    return maybe_reseed_on_entry(now=now)
 
 
 def maybe_reseed_public_demo(now=None):
-    """Reset the shared demo if its last seed is older than one hour."""
-    now = timezone.now() if now is None else now
-    state = DemoState.objects.first()
-    if state is not None and now - state.last_seeded_at <= DEMO_PUBLIC_MAX_AGE:
-        return False
-    seed_demo(reset=True, now=now)
-    return True
+    """Compatibility wrapper for demo entry through the landing page."""
+    return maybe_reseed_on_entry(now=now)
 
 
 def ensure_demo_user():

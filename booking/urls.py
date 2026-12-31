@@ -53,7 +53,6 @@ urlpatterns = [
         name="waitlist_offer_decline",
     ),
     path("demo/login/", views.demo_login, name="demo_login"),
-    path("demo/reset/", views.demo_reset, name="demo_reset"),
     path("demo/run-jobs/", views.demo_run_jobs, name="demo_run_jobs"),
     path("pay/<str:reference>/", views.pay, name="pay"),
     path("pay/<str:reference>/fake/", views.pay_fake, name="pay_fake"),

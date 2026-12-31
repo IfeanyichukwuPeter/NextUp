@@ -353,9 +353,10 @@ class Reminder(models.Model):
 
 
 class DemoState(models.Model):
-    """Tracks when the demo dataset was last seeded."""
+    """Tracks when the demo dataset was last seeded and last used."""
 
     last_seeded_at = models.DateTimeField(default=timezone.now)
+    last_activity_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f"Demo state (last seeded {self.last_seeded_at})"

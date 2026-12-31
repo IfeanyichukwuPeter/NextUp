@@ -746,7 +746,7 @@ def waitlist_offer_decline(request, token):
 @require_http_methods(["POST"])
 def demo_login(request):
     now = timezone.now()
-    demo.maybe_reseed_public_demo(now=now)
+    demo.maybe_reseed_on_entry(now=now)
     user = demo.ensure_demo_user()
     login(
         request,
@@ -754,15 +754,6 @@ def demo_login(request):
         backend="django.contrib.auth.backends.ModelBackend",
     )
     messages.success(request, "You are signed in to the demo salon.")
-    return redirect("schedule")
-
-
-@_require_demo_mode
-@login_required
-@require_http_methods(["POST"])
-def demo_reset(request):
-    demo.seed_demo(reset=True, now=timezone.now())
-    messages.success(request, "Demo data reset.")
     return redirect("schedule")
 
 

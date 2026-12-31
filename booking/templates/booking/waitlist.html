@@ -104,4 +104,14 @@
     </section>
   {% endif %}
 </section>
+
+{% if DEMO_MODE %}
+  <section class="demo-tools" aria-labelledby="demo-tools-title">
+    <h2 id="demo-tools-title">Demo tools</h2>
+    <form method="post" action="{% url 'demo_run_jobs' %}">
+      {% csrf_token %}
+      <button class="btn btn-secondary btn-sm" type="submit">Run reminders and waitlist</button>
+    </form>
+  </section>
+{% endif %}
 {% endblock %}

@@ -3,6 +3,7 @@
 {% block title %}NextUp demo{% endblock %}
 
 {% block content %}
+{% if DEMO_MODE %}{% include "booking/_demo_toast.html" %}{% endif %}
 <section class="demo-landing" aria-labelledby="demo-landing-title">
   <div class="demo-landing-copy">
     <p class="eyebrow">Salon front desk demo</p>
