@@ -36,6 +36,52 @@
   <a class="btn btn-primary" href="{% url 'book' %}?date={{ selected_date|date:'Y-m-d' }}">New booking</a>
 </section>
 
+{% if DEMO_MODE %}
+  <section class="demo-guide" aria-labelledby="demo-guide-title">
+    <p class="eyebrow">Demo guide</p>
+    <h2 id="demo-guide-title">Three things to try</h2>
+    <ol class="demo-guide-actions">
+      <li>
+        <h3>Book with a deposit</h3>
+        <p>
+          Pick a deposit service, choose a free time, and book with a deposit.
+        </p>
+        {% if demo_booking_service and demo_booking_staff %}
+          <a class="btn btn-secondary btn-sm" href="{% url 'book' %}?service={{ demo_booking_service.pk }}&amp;staff={{ demo_booking_staff.pk }}&amp;date={{ tomorrow|date:'Y-m-d' }}">Book with a deposit</a>
+        {% else %}
+          <a class="btn btn-secondary btn-sm" href="{% url 'book' %}?date={{ today|date:'Y-m-d' }}">Book with a deposit</a>
+        {% endif %}
+      </li>
+      <li>
+        <h3>Join the waitlist</h3>
+        <p>Add a customer to join the waitlist for a preferred date and service.</p>
+        <a class="btn btn-secondary btn-sm" href="{% url 'waitlist' %}">Join the waitlist</a>
+      </li>
+      <li>
+        <h3>Cancel that slot and claim the offer</h3>
+        {% if demo_cancel_appointment %}
+          <p>
+            Cancel {{ demo_cancel_appointment.customer.name }}'s
+            {{ demo_cancel_appointment.service.name }} appointment on
+            {{ demo_cancel_appointment.start_at|date:"D, j M" }}, then open the
+            waitlist to cancel that slot and claim the offer.
+          </p>
+          <div class="inline-actions">
+            <a class="btn btn-secondary btn-sm" href="{% url 'appointment_cancel' demo_cancel_appointment.pk %}">Cancel that slot</a>
+            <a class="btn btn-secondary btn-sm" href="{% url 'waitlist' %}">Claim the offer</a>
+          </div>
+        {% else %}
+          <p>
+            Cancel a booked slot, then open the waitlist to cancel that slot
+            and claim the offer.
+          </p>
+          <a class="btn btn-secondary btn-sm" href="{% url 'waitlist' %}">Claim the offer</a>
+        {% endif %}
+      </li>
+    </ol>
+  </section>
+{% endif %}
+
 <nav class="day-nav" aria-label="Schedule date">
   <a class="day-link" href="{% url 'schedule' %}?date={{ previous_date|date:'Y-m-d' }}" aria-label="Previous day">&larr; Previous</a>
   <a class="day-link day-today{% if selected_date == today %} is-current{% endif %}" href="{% url 'schedule' %}?date={{ today|date:'Y-m-d' }}"{% if selected_date == today %} aria-current="date"{% endif %}>Today</a>

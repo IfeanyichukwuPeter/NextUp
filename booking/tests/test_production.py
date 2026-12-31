@@ -17,7 +17,12 @@ from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_
 from django.urls import reverse
 from django.utils import timezone
 
-from booking.demo import DEMO_PASSWORD, DEMO_USERNAME, DEMO_MAX_AGE
+from booking.demo import (
+    DEMO_MAX_AGE,
+    DEMO_PASSWORD,
+    DEMO_PUBLIC_MAX_AGE,
+    DEMO_USERNAME,
+)
 from booking.models import (
     Appointment,
     AppointmentStatus,
@@ -26,6 +31,8 @@ from booking.models import (
     Service,
     Staff,
     WaitlistEntry,
+    WaitlistEntryStatus,
+    WaitlistOffer,
 )
 from booking.services import BookingError, create_hold
 
@@ -232,6 +239,237 @@ class DemoTests(TestCase):
         state.refresh_from_db()
         self.assertGreater(state.last_seeded_at, old)
         self.assertLessEqual(timezone.now() - state.last_seeded_at, DEMO_MAX_AGE)
+
+    @override_settings(DEMO_MODE=True)
+    def test_logged_out_root_shows_public_demo_landing(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "NextUp")
+        self.assertContains(
+            response, "You're playing the front desk of a made-up salon."
+        )
+        self.assertContains(response, "Try the demo")
+        self.assertContains(response, f'action="{reverse("demo_login")}"')
+        self.assertContains(response, 'method="post"')
+        self.assertContains(response, "csrfmiddlewaretoken")
+        self.assertContains(
+            response, "https://github.com/IfeanyichukwuPeter/NextUp"
+        )
+        self.assertNotContains(response, "Reset demo")
+        self.assertNotContains(response, "demo12345")
+
+    @override_settings(DEMO_MODE=False)
+    def test_logged_out_root_redirects_to_login_when_demo_mode_is_off(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, "/accounts/login/?next=/")
+
+    @override_settings(DEMO_MODE=True)
+    def test_try_demo_reseeds_when_last_seed_is_over_an_hour_old(self):
+        old = timezone.now() - DEMO_PUBLIC_MAX_AGE - timedelta(minutes=1)
+        call_command("seed_demo", "--reset", now=old.isoformat())
+        stale_service = Service.objects.create(
+            name="Stale marker",
+            duration_minutes=30,
+            price_kobo=1000,
+            deposit_kobo=0,
+        )
+
+        response = self.client.post(reverse("demo_login"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("schedule"))
+        self.assertEqual(
+            int(self.client.session["_auth_user_id"]),
+            get_user_model().objects.get(username=DEMO_USERNAME).pk,
+        )
+        self.assertFalse(Service.objects.filter(pk=stale_service.pk).exists())
+        state = DemoState.objects.get()
+        self.assertGreater(state.last_seeded_at, old)
+        self.assertLessEqual(
+            timezone.now() - state.last_seeded_at, timedelta(minutes=1)
+        )
+        self.assertEqual(self.client.get("/").status_code, 200)
+
+    @override_settings(DEMO_MODE=True)
+    def test_try_demo_keeps_fresh_seed_data(self):
+        fresh = timezone.now() - timedelta(minutes=30)
+        call_command("seed_demo", "--reset", now=fresh.isoformat())
+        marker = Service.objects.create(
+            name="Fresh marker",
+            duration_minutes=30,
+            price_kobo=1000,
+            deposit_kobo=0,
+        )
+
+        response = self.client.post(reverse("demo_login"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("schedule"))
+        self.assertIn("_auth_user_id", self.client.session)
+        self.assertTrue(Service.objects.filter(pk=marker.pk).exists())
+        state = DemoState.objects.get()
+        self.assertEqual(state.last_seeded_at, fresh)
+
+    @override_settings(DEMO_MODE=True)
+    def test_try_demo_seeds_from_scratch_and_logs_in_demo_user(self):
+        self.assertFalse(DemoState.objects.exists())
+
+        response = self.client.post(reverse("demo_login"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("schedule"))
+        self.assertEqual(
+            int(self.client.session["_auth_user_id"]),
+            get_user_model().objects.get(username=DEMO_USERNAME).pk,
+        )
+        self.assertTrue(Service.objects.exists())
+        self.assertTrue(DemoState.objects.exists())
+
+    @override_settings(DEMO_MODE=True)
+    def test_demo_banner_after_entry_and_reset_button(self):
+        call_command("seed_demo", "--reset", now=timezone.now().isoformat())
+
+        self.client.post(reverse("demo_login"))
+        schedule = self.client.get(reverse("schedule"))
+
+        self.assertContains(
+            schedule,
+            "Shared demo: others may change this data. Use made-up details.",
+        )
+        self.assertContains(schedule, "Reset demo")
+        self.assertContains(schedule, f'action="{reverse("demo_reset")}"')
+        self.assertContains(schedule, "csrfmiddlewaretoken")
+
+    @override_settings(DEMO_MODE=True)
+    def test_schedule_shows_three_suggested_demo_actions(self):
+        call_command("seed_demo", "--reset", now=timezone.now().isoformat())
+        self.client.post(reverse("demo_login"))
+
+        schedule = self.client.get(reverse("schedule"))
+
+        self.assertContains(schedule, "Book with a deposit")
+        self.assertContains(schedule, "Join the waitlist")
+        self.assertContains(schedule, "Cancel that slot and claim the offer")
+        self.assertContains(schedule, f'href="{reverse("waitlist")}"')
+        self.assertContains(schedule, "Cancel that slot")
+
+    @override_settings(DEMO_MODE=True)
+    def test_reset_demo_requires_login_and_post_and_reseeds(self):
+        call_command("seed_demo", "--reset", now=timezone.now().isoformat())
+        self.client.logout()
+
+        anonymous = self.client.post(reverse("demo_reset"))
+        self.assertEqual(anonymous.status_code, 302)
+        self.assertIn("/accounts/login/", anonymous.url)
+
+        user = get_user_model().objects.create_user(
+            username="staff-user", password="secret-pass"
+        )
+        self.client.force_login(user)
+        marker = Service.objects.create(
+            name="Reset marker",
+            duration_minutes=30,
+            price_kobo=1000,
+            deposit_kobo=0,
+        )
+
+        get_response = self.client.get(reverse("demo_reset"))
+        self.assertEqual(get_response.status_code, 405)
+
+        response = self.client.post(reverse("demo_reset"))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("schedule"))
+        self.assertFalse(Service.objects.filter(pk=marker.pk).exists())
+        self.assertTrue(Service.objects.filter(name__startswith="Demo ").exists())
+
+    @override_settings(DEMO_MODE=False)
+    def test_demo_login_and_reset_return_404_when_demo_mode_off(self):
+        user = get_user_model().objects.create_user(
+            username="staff-user", password="secret-pass"
+        )
+        for authenticated in (False, True):
+            if authenticated:
+                self.client.force_login(user)
+            else:
+                self.client.logout()
+            for name in ("demo_login", "demo_reset"):
+                with self.subTest(name=name, authenticated=authenticated):
+                    self.assertEqual(
+                        self.client.get(reverse(name)).status_code, 404
+                    )
+                    self.assertEqual(
+                        self.client.post(reverse(name)).status_code, 404
+                    )
+
+    @override_settings(DEMO_MODE=True)
+    def test_seeded_future_slot_and_waitlist_support_cancel_then_claim_any_time(self):
+        for hour, minute in ((0, 5), (9, 0), (23, 30)):
+            with self.subTest(hour=hour, minute=minute):
+                moment = datetime(2030, 1, 10, hour, minute, tzinfo=LAGOS)
+                call_command("seed_demo", "--reset", now=moment.isoformat())
+                today = timezone.localtime(moment).date()
+                appointment = None
+                for candidate in Appointment.objects.filter(
+                    status=AppointmentStatus.CONFIRMED,
+                    start_at__gt=moment,
+                ).select_related("service", "staff").order_by("start_at", "pk"):
+                    day = timezone.localtime(candidate.start_at).date()
+                    if day <= today:
+                        continue
+                    matching = WaitlistEntry.objects.filter(
+                        status=WaitlistEntryStatus.WAITING,
+                        date=day,
+                        service=candidate.service,
+                    )
+                    if matching.filter(staff__isnull=True).exists() or matching.filter(
+                        staff=candidate.staff
+                    ).exists():
+                        appointment = candidate
+                        break
+                self.assertIsNotNone(appointment)
+                self.assertGreater(appointment.start_at, moment)
+                self.assertGreaterEqual(
+                    appointment.start_at - moment, timedelta(minutes=30)
+                )
+
+                user = get_user_model().objects.get(username=DEMO_USERNAME)
+                self.client.force_login(user)
+                cancel_response = self.client.post(
+                    reverse("appointment_cancel", kwargs={"pk": appointment.pk})
+                )
+                self.assertEqual(cancel_response.status_code, 302)
+                offer = WaitlistOffer.objects.filter(
+                    start_at=appointment.start_at
+                ).first()
+                self.assertIsNotNone(offer)
+
+                claim_response = self.client.post(
+                    reverse("waitlist_offer_claim", kwargs={"token": offer.token})
+                )
+                self.assertEqual(claim_response.status_code, 302)
+                offer.appointment.refresh_from_db()
+                self.assertIn(
+                    offer.appointment.status,
+                    {AppointmentStatus.CONFIRMED, AppointmentStatus.HELD},
+                )
+                self.client.logout()
+
+    @override_settings(DEMO_MODE=True)
+    def test_demo_toast_shows_once_per_session(self):
+        user = get_user_model().objects.create_user(
+            username="frontdesk", password="secret-pass"
+        )
+        self.client.force_login(user)
+
+        first = self.client.get(reverse("schedule"))
+        self.assertContains(first, "Demo mode: shared data, use made-up details.")
+        self.assertContains(first, 'role="status"')
+
+        second = self.client.get(reverse("schedule"))
+        self.assertNotContains(
+            second, "Demo mode: shared data, use made-up details."
+        )
 
 
 @override_settings(DEBUG=False)

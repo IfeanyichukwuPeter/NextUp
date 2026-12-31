@@ -10,19 +10,35 @@
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
 
+  {% if DEMO_TOAST %}
+    <div class="demo-toast" role="status">Demo mode: shared data, use made-up details.</div>
+  {% endif %}
+
   {% if DEMO_MODE %}
-    <aside class="demo-banner" aria-label="Demo mode">
-      <div class="demo-banner-inner">
-        <strong class="demo-title">Demo: use made-up details</strong>
-        <span class="demo-login">Demo login: <strong>{{ DEMO_USERNAME }}</strong> / <strong>{{ DEMO_PASSWORD }}</strong></span>
-        {% if user.is_authenticated %}
+    {% if user.is_authenticated %}
+      <aside class="demo-banner" aria-label="Demo mode">
+        <div class="demo-banner-inner">
+          <strong class="demo-title">Demo: use made-up details</strong>
+          <span>Shared demo: others may change this data. Use made-up details.</span>
+          <span class="demo-login">Demo login: <strong>{{ DEMO_USERNAME }}</strong> / <strong>{{ DEMO_PASSWORD }}</strong></span>
+          <form class="demo-reset-form" method="post" action="{% url 'demo_reset' %}">
+            {% csrf_token %}
+            <button class="btn btn-secondary btn-sm" type="submit">Reset demo</button>
+          </form>
           <form class="demo-jobs-form" method="post" action="{% url 'demo_run_jobs' %}">
             {% csrf_token %}
             <button class="btn btn-secondary btn-sm" type="submit">Run reminders and waitlist now</button>
           </form>
-        {% endif %}
-      </div>
-    </aside>
+        </div>
+      </aside>
+    {% elif request.resolver_match.url_name != 'schedule' %}
+      <aside class="demo-banner" aria-label="Demo mode">
+        <div class="demo-banner-inner">
+          <strong class="demo-title">Demo: use made-up details</strong>
+          <span class="demo-login">Demo login: <strong>{{ DEMO_USERNAME }}</strong> / <strong>{{ DEMO_PASSWORD }}</strong></span>
+        </div>
+      </aside>
+    {% endif %}
   {% endif %}
 
   <header class="site-header">

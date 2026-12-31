@@ -23,7 +23,7 @@ Salons often manage bookings in notebooks or chat messages. That makes it easy t
 - **Waitlist** with FIFO offers, public claim/decline links, and automatic expiry.
 - **Appointment reminders** 24 hours and 2 hours before a confirmed appointment.
 - **Combined jobs command** (`run_jobs`) for waitlist expiry and reminders.
-- **Demo mode** with a visible banner, demo login, one-click job run, and daily reseeding.
+- **Demo mode** with a public landing page, one-click demo entry, suggested actions, a reset button, and an hourly reseed.
 - **PostgreSQL or SQLite**: SQLite is the local default; set `DATABASE_URL` to use PostgreSQL.
 - **Vercel-ready settings**: `STATIC_ROOT`, proxy SSL header, secure cookies, and env-based configuration.
 
@@ -58,7 +58,7 @@ A two-thread double-booking test using `TransactionTestCase` is included; it is 
 
 - **Payments**: there is no real payment provider integration. No card is charged and no Paystack call is made. With `FAKE_PAYMENTS_ENABLED=True`, the `/pay/<reference>/fake/` POST route simulates a successful provider callback through the real payment service. With it disabled (the default), the pay page explains that online payment is unavailable and asks the customer to pay at the salon.
 - **SMS/reminders**: `booking.messaging.send()` prints the message to the server console. No SMS is actually delivered. Waitlist offer notices and appointment reminders use this same console sender.
-- **Demo data**: `DEMO_MODE=True` creates made-up customers, appointments, and a demo user. The UI shows a persistent banner: `Demo: use made-up details`. Never enable demo mode on a real salon database.
+- **Demo data**: `DEMO_MODE=True` creates made-up customers, appointments, and a demo user. Logged-out visitors see a demo landing page, and the shared demo shows a one-time toast and a persistent banner with a **Reset demo** button. Never enable demo mode on a real salon database.
 
 ## Local setup
 
@@ -93,7 +93,7 @@ Then seed the demo dataset (this refuses to run unless `DEMO_MODE=True`):
 python manage.py seed_demo --reset
 ```
 
-The demo login is `demo` / `demo12345`. The demo user is not staff and cannot open `/admin/`. In demo mode the banner shows the login and a **Run reminders and waitlist now** button (POST, login required). Logging in as the demo user also reseeds the dataset if the last seed is more than 24 hours old.
+The demo login is `demo` / `demo12345`. The demo user is not staff and cannot open `/admin/`. Visiting `/` while logged out shows the demo landing page; **Try the demo** logs in as the demo user and reseeds the dataset if the last seed is more than one hour old. Logging in as the demo user also reseeds the dataset if the last seed is more than 24 hours old.
 
 Useful commands:
 
@@ -113,7 +113,7 @@ Copy `.env.example` to `.env`. Real environment variables always take priority o
 | `SECRET_KEY` | none | Required when `DEBUG=False`. |
 | `DEBUG` | `False` | Set `True` only for local development. |
 | `FAKE_PAYMENTS_ENABLED` | `False` | Independent of `DEBUG`; enables the fake pay endpoint. |
-| `DEMO_MODE` | `False` | Enables demo banner/login/button and allows `seed_demo`. |
+| `DEMO_MODE` | `False` | Enables the demo toast/login and allows `seed_demo`. |
 | `ALLOWED_HOSTS` | empty | Comma-separated host names. |
 | `CSRF_TRUSTED_ORIGINS` | empty | Comma-separated origins including scheme, e.g. `https://app.example.com`. |
 | `DATABASE_URL` | unset | When set, parsed with `dj-database-url` and PostgreSQL (`psycopg[binary]`) is used. Otherwise SQLite. |

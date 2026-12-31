@@ -1,9 +1,12 @@
 import re
 from datetime import date, datetime, time, timedelta
+from functools import wraps
 
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.views import redirect_to_login
 from django.core.management import call_command
 from django.db.models import Q
 from django.http import Http404, HttpResponseNotAllowed
@@ -13,7 +16,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_http_methods, require_safe
 
-from . import payments, services, waitlist as waitlist_service
+from . import demo, payments, services, waitlist as waitlist_service
 from .forms import BookingForm, WaitlistForm
 from .money import format_naira
 from .models import (
@@ -147,9 +150,27 @@ def _unavailable_slot_message(start_at, day, service, now):
     return "Please choose one of the available time slots."
 
 
-@login_required
+def _demo_mode_enabled():
+    return bool(getattr(settings, "DEMO_MODE", False))
+
+
+def _require_demo_mode(view):
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        if not _demo_mode_enabled():
+            raise Http404
+        return view(request, *args, **kwargs)
+
+    return wrapped
+
+
 @require_safe
 def schedule(request):
+    if not request.user.is_authenticated:
+        if _demo_mode_enabled():
+            return render(request, "booking/demo_landing.html")
+        return redirect_to_login(request.get_full_path())
+
     now = timezone.now()
     today = timezone.localdate(now)
     selected_date = _parse_date_or_today(request.GET.get("date"), today=today)
@@ -219,16 +240,60 @@ def schedule(request):
             else "Cancelled: decide refund"
         )
 
+    demo_booking_service = None
+    demo_booking_staff = None
+    demo_cancel_appointment = None
+    if _demo_mode_enabled():
+        demo_booking_service = (
+            Service.objects.filter(active=True, deposit_kobo__gt=0)
+            .order_by("pk")
+            .first()
+        )
+        demo_booking_staff = Staff.objects.filter(active=True).order_by("pk").first()
+        waiting_entries = list(
+            WaitlistEntry.objects.filter(status=WaitlistEntryStatus.WAITING)
+        )
+        minimum_notice = timedelta(
+            minutes=int(settings.WAITLIST_MINIMUM_NOTICE_MINUTES)
+        )
+        candidates = (
+            Appointment.objects.filter(
+                status=AppointmentStatus.CONFIRMED,
+                start_at__gt=now,
+            )
+            .select_related("customer", "service", "staff")
+            .order_by("start_at", "pk")
+        )
+        for appointment in candidates:
+            if appointment.start_at - now < minimum_notice:
+                continue
+            appointment_day = _local_date(appointment.start_at)
+            if any(
+                entry.date == appointment_day
+                and entry.service_id == appointment.service_id
+                and (
+                    entry.staff_id is None
+                    or entry.staff_id == appointment.staff_id
+                )
+                for entry in waiting_entries
+            ):
+                demo_cancel_appointment = appointment
+                break
+
     context = {
         "selected_date": selected_date,
         "date": selected_date,
         "today": today,
+        "tomorrow": today + timedelta(days=1),
         "previous_date": selected_date - timedelta(days=1),
         "next_date": selected_date + timedelta(days=1),
         "appointments": appointments,
         "needs_refund_payments": refund_alerts,
         "refund_alerts": refund_alerts,
         "now": now,
+        "demo_booking_service": demo_booking_service,
+        "demo_booking_staff": demo_booking_staff,
+        "demo_cancel_appointment": demo_cancel_appointment,
     }
     return render(request, "booking/schedule.html", context)
 
@@ -675,6 +740,30 @@ def waitlist_offer_decline(request, token):
     else:
         messages.success(request, "Offer declined.")
     return redirect("waitlist_offer", token=token)
+
+
+@_require_demo_mode
+@require_http_methods(["POST"])
+def demo_login(request):
+    now = timezone.now()
+    demo.maybe_reseed_public_demo(now=now)
+    user = demo.ensure_demo_user()
+    login(
+        request,
+        user,
+        backend="django.contrib.auth.backends.ModelBackend",
+    )
+    messages.success(request, "You are signed in to the demo salon.")
+    return redirect("schedule")
+
+
+@_require_demo_mode
+@login_required
+@require_http_methods(["POST"])
+def demo_reset(request):
+    demo.seed_demo(reset=True, now=timezone.now())
+    messages.success(request, "Demo data reset.")
+    return redirect("schedule")
 
 
 @login_required

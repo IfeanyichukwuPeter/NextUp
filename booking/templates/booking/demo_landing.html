@@ -1,0 +1,27 @@
+{% extends "booking/base.html" %}
+
+{% block title %}NextUp demo{% endblock %}
+
+{% block content %}
+<section class="demo-landing" aria-labelledby="demo-landing-title">
+  <div class="demo-landing-copy">
+    <p class="eyebrow">Salon front desk demo</p>
+    <h1 id="demo-landing-title">NextUp</h1>
+    <p class="lede">
+      NextUp is a small salon booking and front-desk app. Use it to manage the
+      day's schedule, take bookings and deposits, handle cancellations, and
+      offer freed slots to a waitlist.
+    </p>
+    <p class="demo-landing-note">
+      You're playing the front desk of a made-up salon.
+    </p>
+    <form class="demo-start-form" method="post" action="{% url 'demo_login' %}">
+      {% csrf_token %}
+      <button class="btn btn-primary" type="submit">Try the demo</button>
+    </form>
+    <p class="demo-landing-meta">
+      <a href="https://github.com/IfeanyichukwuPeter/NextUp">View NextUp on GitHub</a>
+    </p>
+  </div>
+</section>
+{% endblock %}

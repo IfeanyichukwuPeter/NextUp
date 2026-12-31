@@ -25,6 +25,7 @@ from .models import (
 DEMO_USERNAME = "demo"
 DEMO_PASSWORD = "demo12345"
 DEMO_MAX_AGE = timedelta(hours=24)
+DEMO_PUBLIC_MAX_AGE = timedelta(hours=1)
 
 
 def _aware(day, hour, minute=0):
@@ -223,3 +224,18 @@ def maybe_reseed_on_login(user, now=None):
 
     seed_demo(reset=True, now=now)
     return True
+
+
+def maybe_reseed_public_demo(now=None):
+    """Reset the shared demo if its last seed is older than one hour."""
+    now = timezone.now() if now is None else now
+    state = DemoState.objects.first()
+    if state is not None and now - state.last_seeded_at <= DEMO_PUBLIC_MAX_AGE:
+        return False
+    seed_demo(reset=True, now=now)
+    return True
+
+
+def ensure_demo_user():
+    """Make sure the demo account exists and has the public demo password."""
+    return _ensure_demo_user()
